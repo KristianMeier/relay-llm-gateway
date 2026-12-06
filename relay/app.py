@@ -5,37 +5,80 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 
+import redis.asyncio as aioredis
+from redis.asyncio.retry import Retry
+from redis.backoff import NoBackoff
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from relay.api import admin, chat, models
+from relay.auth.budgets import Budgets
+from relay.auth.keys import KeyStore
 from relay.config import Settings
+from relay.db import Database
 from relay.errors import BadRequest, RelayError
 from relay.gateway import Gateway
+from relay.limits.token_bucket import TokenBucketLimiter
+from relay.observability.calllog import CallLog
+from relay.observability.cost import Pricing
+from relay.pipeline import Pipeline
 
 log = logging.getLogger("relay")
 
 
-def create_app(settings: Settings | None = None, *, gateway: Gateway | None = None) -> FastAPI:
+def redis_client(url: str):
+    """Short timeouts and no client-side retries: if Redis is down the limiter
+    and budget checks fail over quickly instead of stalling every request."""
+    return aioredis.from_url(url, socket_timeout=0.5, socket_connect_timeout=0.5,
+                             retry=Retry(NoBackoff(), retries=0))
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    gateway: Gateway | None = None,
+    redis=None,
+    db: Database | None = None,
+) -> FastAPI:
     load_dotenv()
     settings = settings or Settings.load()
     gateway = gateway or Gateway(settings)
+    redis = redis if redis is not None else redis_client(settings.redis_url)
+    db = db or Database(settings.database_url)
+    keys = KeyStore(db, default_rpm=settings.auth.default_rpm, default_tpm=settings.auth.default_tpm)
+    pipeline = Pipeline(
+        settings, keys, TokenBucketLimiter(redis),
+        Budgets(redis, db, warn_ratio=settings.auth.budget_warn_ratio),
+        Pricing(settings), CallLog(db),
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        await db.init()
         yield
+        await pipeline.drain()
+        await pipeline.calllog.stop()
         await gateway.aclose()
+        await db.close()
 
     app = FastAPI(title="relay", version="0.1.0", lifespan=lifespan)
+    app.state.settings = settings
     app.state.gateway = gateway
+    app.state.pipeline = pipeline
+    app.state.keys = keys
+    app.state.db = db
+    app.state.redis = redis
 
     @app.exception_handler(RelayError)
     async def relay_error(_: Request, exc: RelayError):
         if exc.status_code >= 500:
             log.warning("request failed: %s", exc.message)
-        return JSONResponse(exc.to_dict(), status_code=exc.status_code)
+        headers = {}
+        if getattr(exc, "retry_after", None):
+            headers["retry-after"] = f"{exc.retry_after:.3f}"
+        return JSONResponse(exc.to_dict(), status_code=exc.status_code, headers=headers)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, exc: RequestValidationError):

@@ -7,13 +7,12 @@ import httpx
 import pytest
 import respx
 
-from relay.app import create_app
 from relay.config import Settings
 from relay.errors import AllTargetsFailed, ProviderError
 from relay.gateway import Gateway
 from relay.routing.circuit_breaker import CLOSED, HALF_OPEN, OPEN, CircuitBreaker
 from relay.routing.fallback import RetryPolicy
-from tests.conftest import ANTHROPIC, anthropic_message
+from tests.conftest import ANTHROPIC, anthropic_message, serve
 
 MSG = [{"role": "user", "content": "hej med dig"}]
 
@@ -29,6 +28,7 @@ class FakeClock:
 def chain_settings(**primary_opts) -> Settings:
     fake = lambda **o: {"type": "fake", "timeout_s": 0.05, "options": o}  # noqa: E731
     return Settings.model_validate({
+        "auth": {"required": False},
         "reliability": {"max_attempts": 3, "base_delay_s": 0.001, "max_delay_s": 0.004,
                         "first_chunk_timeout_s": 0.2, "breaker_failure_threshold": 3, "breaker_reset_s": 10},
         "providers": {
@@ -221,9 +221,8 @@ def test_retry_policy_full_jitter_bounds():
 
 
 @pytest.fixture
-async def chain_client():
-    app = create_app(chain_settings())
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://relay") as c:
+async def chain_client(make_app):
+    async with serve(make_app(chain_settings())) as c:
         yield c
 
 

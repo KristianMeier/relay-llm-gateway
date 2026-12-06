@@ -10,7 +10,7 @@
 |---|---|---|
 | 1 | Proxy: `/v1/chat/completions` (med og uden streaming), `/v1/models`, tre adaptere, aliaser | ✅ |
 | 2 | Pålidelighed: retries, fallback, circuit breaker, fejlsimulator | ✅ |
-| 3 | Nøgler, budgetter og rate limits | – |
+| 3 | Nøgler, budgetter og rate limits | ✅ (kun testet mod SQLite/fakeredis, se nedenfor) |
 | 4 | Eksakt og semantisk cache | – |
 | 5 | Smart routing | – |
 | 6 | Guardrails | – |
@@ -21,8 +21,11 @@
 
 ```mermaid
 flowchart LR
-    C[Klient<br/>OpenAI SDK] -->|/v1/chat/completions| API[FastAPI]
-    API --> GW[Gateway<br/>alias → targets]
+    C[Klient<br/>OpenAI SDK] -->|/v1/chat/completions| AUTH[Auth<br/>API-nøgle → team]
+    AUTH --> RL[Rate limit<br/>token buckets i Redis]
+    RL --> BUD[Budget-tjek<br/>kr./måned]
+    BUD --> GW[Gateway<br/>alias → targets]
+    GW -.-> LOG[(Postgres<br/>kald-log)]
     GW --> R[Retry + fallback<br/>circuit breaker pr. udbyder]
     R --> A[Anthropic-adapter<br/>/v1/messages]
     R --> O[OpenAI-kompatibel adapter<br/>/chat/completions]
@@ -101,10 +104,39 @@ curl localhost:8000/admin/health      # status for circuit breakers
 
 Breakeren åbnede 0,1 s efter nedbruddet. Halvåbne prøver hvert 2. sekund fandt udbyderen rask igen 1,3 s efter, den kom tilbage. Imens hang ingen klient på den døde udbyder, kun den ene prøve-forespørgsel. Den fulde tabel pr. sekund står i [docs/failover-demo.md](docs/failover-demo.md).
 
+## Nøgler, budgetter og rate limits (fase 3)
+
+- **API-nøgler** (`rk-…`) tilhører et team og en bruger. Databasen gemmer kun en HMAC-SHA256 af nøglen (med en valgfri `RELAY_KEY_PEPPER`) og de første 10 tegn til visning. Nøglen vises kun én gang, når den oprettes. Nøglerne er tilfældige 256-bit-værdier, så en langsom password-hash ville kun gøre hver forespørgsel langsommere uden at give mere sikkerhed.
+- **Rate limits:** to token buckets pr. nøgle i Redis, én for forespørgsler og én for tokens pr. minut. De tjekkes og trækkes i ét Lua-script, så flere gateway-instanser ikke kan race. Prompten estimeres (tegn/4) og trækkes på forhånd. Det faktiske forbrug afregnes bagefter og kan sende bucket'en i minus, så næste kald venter. Ved 429 fortæller `Retry-After` præcis, hvornår der er plads igen.
+- **Budgetter** pr. team i kroner pr. måned. Forbruget tælles i Redis og genopbygges fra kald-loggen i Postgres, hvis tælleren mangler. Fra 80 % får svarene headeren `x-relay-budget-warning`, og første gang logges en advarsel. Ved 100 % afvises kald med **HTTP 402** `insufficient_quota`. Det er ikke 429, fordi OpenAI-klienten selv prøver 429 igen.
+- **Pris** pr. kald beregnes ud fra pristabellen i `relay.yaml` (USD pr. million tokens, omregnet med `usd_to_dkk`).
+- **Kald-log:** model, udbyder, tokens, pris, latency, cache-hit, antal forsøg og status for hvert kald, også afviste. Prompts og svar logges ikke. Loggen skrives af én baggrundsskriver i batches, så den ikke forsinker forespørgslerne.
+- **Hvis Redis er nede,** lader rate limiteren kald gå igennem (fail open), og budget-tjekket læser Postgres direkte. Redis-klienten har korte timeouts og ingen egne retries.
+
+Admin-API'et kræver `RELAY_ADMIN_KEY`:
+
+```bash
+H="authorization: Bearer $RELAY_ADMIN_KEY"
+curl -H "$H" -X POST localhost:8000/admin/teams -d '{"name": "analyse", "monthly_budget_dkk": 500}'
+curl -H "$H" -X POST localhost:8000/admin/teams/1/keys -d '{"user": "ana", "rpm": 120}'
+curl -H "$H" "localhost:8000/admin/usage?month=2026-12&format=markdown"
+curl -H "$H" "localhost:8000/admin/calls?limit=20"
+```
+
+**Rapport** (`uv run python scripts/demo_usage.py`): tre teams sender trafik gennem gatewayen. Falske udbydere står i for Sonnet 5.5 og Haiku 5.5 og prissættes efter deres listepriser:
+
+| Team | Kald | OK | Afvist | Pris (kr.) | Budget (kr.) | Brugt |
+|---|---:|---:|---:|---:|---:|---:|
+| analyse | 600 | 600 | 0 | 18,66 | 25,00 | 75 % |
+| kundeservice | 500 | 373 | 127 | 4,00 | 4,00 | 100 % |
+| web | 550 | 550 | 0 | 3,41 | 10,00 | 34 % |
+
+`kundeservice` fik advarslen ved 81 % og blev stoppet ved 100 %. Hele rapporten med opdeling pr. model står i [docs/usage-report.md](docs/usage-report.md). Testene i `tests/test_tenancy.py` dækker nøgler, RPM, TPM, nøgler hver for sig, 80/100 % budget, genopbygning af budget fra Postgres, at Redis kan være nede, kald-loggen og rapporten.
+
 ## Quickstart
 
 ```bash
-cp .env.example .env          # udfyld ANTHROPIC_API_KEY m.fl.
+cp .env.example .env          # udfyld ANTHROPIC_API_KEY og RELAY_ADMIN_KEY
 uv sync
 uv run uvicorn relay.app:app --port 8000
 ```
@@ -114,7 +146,7 @@ Peg din eksisterende OpenAI-klient på gatewayen:
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="unused-for-now")
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="rk-...")  # nøgle fra /admin/teams/{id}/keys
 r = client.chat.completions.create(model="smart", messages=[{"role": "user", "content": "Hej!"}])
 ```
 
@@ -134,6 +166,9 @@ Testene kalder aldrig rigtige udbydere. Upstream-værter er `*.test`-navne, som 
 
 - **Pakkespejl:** maskinen har `UV_INDEX_URL` sat til et internt spejl, som ikke kunne nås. Projektet er installeret fra offentlig PyPI (`UV_INDEX_URL=https://pypi.org/simple`).
 - **Lange stier på Windows:** projektmappen ligger så dybt, at nogle filer i `openai`-pakken kom over Windows' grænse på 260 tegn, og importen fejlede. Løsning: læg det virtuelle miljø et kortere sted med `UV_PROJECT_ENVIRONMENT`.
+- **SQLite og samtidige skrivninger:** den første kald-log skrev én transaktion pr. kald i baggrunden. Under belastning gav det "database is locked", og rækker forsvandt. Det betød, at budgettet i Postgres var lavere end i Redis. Løsning: én skriver med kø, batch-inserts og retry. Det gjorde samtidig demoen 6× hurtigere.
+- **Redis-klienten prøvede igen med backoff som standard,** så et Redis-nedbrud kostede ~5 s pr. forespørgsel. Nu er der korte timeouts og ingen retries i klienten.
+- **Docker Desktop starter ikke** på udviklingsmaskinen (backend stopper før den er klar). Fase 3 er derfor kun kørt mod SQLite og fakeredis indtil videre. SQL'en er skrevet portabelt (SQLAlchemy), men er ikke kørt mod Postgres endnu.
 - **Demoens første sekund** har p50 på ~500 ms. Det er opstart (første forbindelser og import), ikke fallback.
 - **`anthropic`-SDK'et bruges ikke:** version 1.x bygger på `httpx2`, som `respx` ikke kan mocke. Opgaven kræver `httpx` og `respx`, så Anthropic-adapteren taler rå HTTP. Det giver også fuld kontrol over oversættelsen af stream-events.
 
@@ -141,6 +176,9 @@ Testene kalder aldrig rigtige udbydere. Upstream-værter er `*.test`-navne, som 
 
 - Circuit breakers og fejlsimulatorens tilstand lever i hukommelsen i én proces. Med flere instanser har hver instans sine egne breakers.
 - En stream, der fejler efter, at indhold er sendt, kan ikke reddes (se ovenfor).
+- Kald, der allerede kører, når budgettet slipper op, får lov at gøre sig færdige. Et team kan derfor overskride sit budget med prisen for de kald, der er i gang.
+- Pris på cachede input-tokens (Anthropics prompt caching) er ikke med i pristabellen. Alle prompt-tokens prissættes som almindeligt input, så prisen er en øvre grænse.
+- Tabellerne oprettes ved opstart (`create_all`). Der er ingen migrationer (Alembic) endnu.
 
 - Kun `n=1`. `logprobs`, `audio` og `/v1/responses` understøttes ikke.
 - Tvunget værktøjsvalg på Sonnet/Opus 5.5 er "best effort" (se ovenfor).

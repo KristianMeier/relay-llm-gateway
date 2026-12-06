@@ -51,18 +51,40 @@ class ReliabilityConfig(BaseModel):
     breaker_reset_s: float = 30.0        # open -> half-open after this pause
 
 
+class AuthConfig(BaseModel):
+    required: bool = True          # false: no API key needed (local dev only)
+    default_rpm: int = 60          # requests per minute per key
+    default_tpm: int = 100_000     # tokens per minute per key
+    budget_warn_ratio: float = 0.8
+
+
+class Price(BaseModel):
+    input_usd_per_mtok: float
+    output_usd_per_mtok: float
+
+
 class Settings(BaseModel):
     providers: dict[str, ProviderConfig]
     aliases: dict[str, AliasConfig] = Field(default_factory=dict)
     default_max_tokens: int = 4096
     reliability: ReliabilityConfig = Field(default_factory=ReliabilityConfig)
+    auth: AuthConfig = Field(default_factory=AuthConfig)
+    # Overridden by the DATABASE_URL / REDIS_URL environment variables.
+    database_url: str = "sqlite+aiosqlite:///./relay.db"
+    redis_url: str = "redis://localhost:6379/0"
+    usd_to_dkk: float = 6.5
+    # Price per model, keyed "<provider>/<model>" or just "<model>".
+    prices: dict[str, Price] = Field(default_factory=dict)
 
     @classmethod
     def load(cls, path: str | os.PathLike | None = None) -> "Settings":
         path = Path(path or os.environ.get("RELAY_CONFIG", "relay.yaml"))
         with open(path, encoding="utf-8") as f:
             raw = yaml.safe_load(f) or {}
-        return cls.model_validate(raw)
+        settings = cls.model_validate(raw)
+        settings.database_url = os.environ.get("DATABASE_URL", settings.database_url)
+        settings.redis_url = os.environ.get("REDIS_URL", settings.redis_url)
+        return settings
 
     def resolve(self, model: str) -> list[Target]:
         """Map a client model name to an ordered list of targets.

@@ -10,6 +10,24 @@ reliability:
   breaker_failure_threshold: 5 # consecutive failures that open a provider's breaker
   breaker_reset_s: 30          # open -> half-open after this pause
 
+auth:
+  required: true          # every request needs a team key (create via /admin)
+  default_rpm: 60         # per key; override per key when it is created
+  default_tpm: 100000
+  budget_warn_ratio: 0.8  # warning header + log line at 80 % of the monthly budget
+
+# Overridden by DATABASE_URL / REDIS_URL (docker compose sets them).
+database_url: sqlite+aiosqlite:///./relay.db
+redis_url: redis://localhost:6379/0
+
+# USD per million tokens (list prices), converted to DKK for budgets.
+usd_to_dkk: 6.5
+prices:
+  claude-opus-5-5:   {input_usd_per_mtok: 4.00, output_usd_per_mtok: 20.00}
+  claude-sonnet-5-5: {input_usd_per_mtok: 2.00, output_usd_per_mtok: 10.00}
+  claude-haiku-5-5:  {input_usd_per_mtok: 0.10, output_usd_per_mtok: 0.50}
+  # add the second provider's model here when it is chosen
+
 providers:
   anthropic:
     type: anthropic

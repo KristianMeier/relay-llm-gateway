@@ -4,16 +4,21 @@ version = "0.1.0"
 description = "OpenAI-compatible LLM gateway in front of several model providers"
 requires-python = ">=3.12"
 dependencies = [
+    "aiosqlite>=0.22.1",
+    "asyncpg>=0.32.0",
     "fastapi>=0.165.2",
     "httpx>=0.29.0",
     "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
     "pyyaml>=6.0.4",
+    "redis>=8.2.0",
+    "sqlalchemy[asyncio]>=2.1.10",
     "uvicorn[standard]>=0.55.0",
 ]
 
 [dependency-groups]
 dev = [
+    "fakeredis[lua]>=2.41.0",
     "openai>=3.65.0",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",

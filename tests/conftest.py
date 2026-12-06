@@ -5,15 +5,18 @@ from __future__ import annotations
 
 import json
 import socket
+from contextlib import asynccontextmanager
 import threading
 import time
 
+import fakeredis
 import httpx
 import pytest
 import uvicorn
 
 from relay.app import create_app
 from relay.config import Settings
+from relay.db import Database
 
 ANTHROPIC = "https://anthropic.test"
 OPENAI = "https://openai.test/v1"
@@ -23,6 +26,7 @@ OLLAMA = "http://ollama.test"
 def make_settings(**overrides) -> Settings:
     raw = {
         "default_max_tokens": 1024,
+        "auth": {"required": False},
         "reliability": {"max_attempts": 2, "base_delay_s": 0.001, "max_delay_s": 0.005,
                         "first_chunk_timeout_s": 2.0},
         "providers": {
@@ -57,20 +61,35 @@ def settings() -> Settings:
 
 
 @pytest.fixture
-async def client(settings):
-    app = create_app(settings)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://relay") as c:
-        yield c
-    await app.state.gateway.aclose()
+def make_app(tmp_path):
+    """Build the app with fakeredis and a throwaway SQLite database."""
+    def factory(settings: Settings, **kw):
+        db = Database("sqlite+aiosqlite:///" + (tmp_path / "relay.db").as_posix())
+        return create_app(settings, redis=kw.pop("redis", None) or fakeredis.FakeAsyncRedis(), db=db, **kw)
+    return factory
+
+
+@asynccontextmanager
+async def serve(app):
+    """Run the app's lifespan and give an in-process HTTP client."""
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://relay") as c:
+            yield c
 
 
 @pytest.fixture
-def live_server(settings):
+async def client(settings, make_app):
+    async with serve(make_app(settings)) as c:
+        yield c
+
+
+@pytest.fixture
+def live_server(settings, make_app):
     """Run the gateway on a real localhost port (for the official OpenAI client)."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(make_app(settings), host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     deadline = time.time() + 10
