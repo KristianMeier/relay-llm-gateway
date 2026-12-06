@@ -206,7 +206,7 @@ async def test_http_headers_and_body():
 
 @respx.mock
 @pytest.mark.parametrize(("status", "retryable", "client_status"),
-                         [(529, True, 502), (500, True, 502), (429, True, 429), (400, False, 400), (401, False, 401)])
+                         [(529, True, 502), (500, True, 502), (429, True, 429), (400, False, 400), (401, False, 502)])
 async def test_http_errors_are_classified(status, retryable, client_status):
     respx.post(f"{ANTHROPIC}/v1/messages").mock(return_value=httpx.Response(status, json={"type": "error"}))
     with pytest.raises(ProviderError) as exc:

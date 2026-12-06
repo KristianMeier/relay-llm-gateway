@@ -47,7 +47,8 @@ async def test_stream_upstream_error_before_first_chunk_is_http_error(client):
     respx.post(f"{ANTHROPIC}/v1/messages").mock(return_value=httpx.Response(529, json={"type": "error"}))
     r = await client.post("/v1/chat/completions",
                           json={"model": "smart", "messages": [{"role": "user", "content": "x"}], "stream": True})
-    assert r.status_code == 502 and "529" in r.json()["error"]["message"]
+    # Retried, then every target failed: 503 before any stream bytes are sent.
+    assert r.status_code == 503 and "529" in r.json()["error"]["message"]
 
 
 async def test_models_endpoints(client):

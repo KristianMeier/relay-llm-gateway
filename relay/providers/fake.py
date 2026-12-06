@@ -1,22 +1,40 @@
-"""A fake provider for tests, demos and load tests. It never calls a network.
+"""A fake provider for tests, demos, load tests and chaos tests. It never
+calls a network.
 
 It answers with a deterministic echo of the last user message. If the request
 has tools and tool_choice is "required" or names a function, it answers with
 a call to the first (or named) tool instead.
 
-Options (provider `options` in relay.yaml):
-  latency_ms:  delay before the response (or before the first chunk)
-  chunk_delay_ms: delay between stream chunks
-  reply:       fixed reply text instead of the echo
+Options (provider `options` in relay.yaml, changeable at runtime through
+`POST /admin/providers/{name}/fake`):
+
+  latency_ms       delay before the response (or before the first chunk)
+  chunk_delay_ms   delay between stream chunks
+  reply            fixed reply text instead of the echo
+  fail_mode        none | error | timeout | connection | cut_stream | stall
+  failure_rate     probability (0-1) that a request fails, default 1
+  error_status     HTTP status for fail_mode=error (default 500)
+  cut_after_chunks content chunks sent before a cut_stream failure (default 1)
+  seed             seed for the failure_rate dice
+
+fail_mode behaviour, mirroring what the real adapters raise:
+  error       ProviderError for `error_status` (retryable for 429/5xx)
+  timeout     waits the provider's timeout_s, then a timeout error
+  connection  connection refused
+  cut_stream  stream breaks after `cut_after_chunks` content chunks
+              (non-streaming requests fail with a connection reset)
+  stall       stream sends the role chunk and then hangs
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import random
 import time
 from collections.abc import AsyncIterator
 
+from relay.errors import ProviderError, client_status_for, status_is_retryable
 from relay.providers.base import (
     Provider,
     chunk,
@@ -34,18 +52,50 @@ def _count_tokens(text: str) -> int:
 
 
 class FakeProvider(Provider):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.rng = random.Random(self.config.options.get("seed"))
+        self.calls = 0
+
     @property
     def opts(self) -> dict:
         return self.config.options
+
+    # -- failure injection ------------------------------------------------------
+
+    def _failing_mode(self) -> str | None:
+        mode = self.opts.get("fail_mode") or "none"
+        if mode == "none":
+            return None
+        if self.rng.random() < float(self.opts.get("failure_rate", 1.0)):
+            return mode
+        return None
+
+    async def _fail_before_response(self, mode: str | None, streaming: bool) -> None:
+        if mode == "error":
+            status = int(self.opts.get("error_status", 500))
+            raise ProviderError(
+                f"{self.name} returned HTTP {status}: simulated failure",
+                provider=self.name, status_code=client_status_for(status),
+                retryable=status_is_retryable(status), upstream_status=status,
+            )
+        if mode == "timeout":
+            await asyncio.sleep(self.config.timeout_s)
+            raise ProviderError(f"{self.name} timed out (simulated)", provider=self.name,
+                                status_code=504, kind="timeout")
+        if mode == "connection" or (mode == "cut_stream" and not streaming):
+            raise ProviderError(f"{self.name} connection failed (simulated)", provider=self.name,
+                                status_code=502, kind="connection")
+
+    # -- answers ----------------------------------------------------------------
 
     def _reply(self, req: dict) -> str:
         if self.opts.get("reply"):
             return self.opts["reply"]
         last = next((m for m in reversed(req.get("messages") or []) if m.get("role") == "user"), None)
-        content = last.get("content") if last else ""
         try:
-            text = text_of(content)
-        except Exception:
+            text = text_of(last.get("content") if last else "")
+        except Exception:  # noqa: BLE001
             text = "[non-text content]"
         return f"Echo: {text}"
 
@@ -72,6 +122,8 @@ class FakeProvider(Provider):
             await asyncio.sleep(ms / 1000)
 
     async def chat(self, req: dict, model: str) -> dict:
+        self.calls += 1
+        await self._fail_before_response(self._failing_mode(), streaming=False)
         await self._sleep("latency_ms")
         tool = self._forced_tool(req)
         if tool:
@@ -84,9 +136,14 @@ class FakeProvider(Provider):
         return completion(new_completion_id(), model, message, "stop", self._prompt_tokens(req), _count_tokens(text))
 
     async def stream(self, req: dict, model: str) -> AsyncIterator[dict]:
+        self.calls += 1
+        mode = self._failing_mode()
+        await self._fail_before_response(mode, streaming=True)
         cid, created = new_completion_id(), int(time.time())
         await self._sleep("latency_ms")
         yield chunk(cid, model, created, {"role": "assistant", "content": ""})
+        if mode == "stall":
+            await asyncio.sleep(3600)
         tool = self._forced_tool(req)
         if tool:
             yield chunk(cid, model, created, {"tool_calls": [{
@@ -97,8 +154,11 @@ class FakeProvider(Provider):
             completion_tokens = 5
         else:
             text = self._reply(req)
-            words = text.split(" ")
-            for i, word in enumerate(words):
+            cut_after = int(self.opts.get("cut_after_chunks", 1))
+            for i, word in enumerate(text.split(" ")):
+                if mode == "cut_stream" and i >= cut_after:
+                    raise ProviderError(f"{self.name} stream cut (simulated)", provider=self.name,
+                                        status_code=502, kind="stream")
                 await self._sleep("chunk_delay_ms")
                 yield chunk(cid, model, created, {"content": word if i == 0 else " " + word})
             yield chunk(cid, model, created, {}, "stop")

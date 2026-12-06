@@ -23,6 +23,8 @@ OLLAMA = "http://ollama.test"
 def make_settings(**overrides) -> Settings:
     raw = {
         "default_max_tokens": 1024,
+        "reliability": {"max_attempts": 2, "base_delay_s": 0.001, "max_delay_s": 0.005,
+                        "first_chunk_timeout_s": 2.0},
         "providers": {
             "anthropic": {"type": "anthropic", "base_url": ANTHROPIC, "api_key_env": "TEST_ANTHROPIC_KEY",
                           "models": ["claude-sonnet-5-5", "claude-haiku-5-5"]},

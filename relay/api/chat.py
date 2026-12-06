@@ -30,8 +30,12 @@ def _validate(body) -> dict:
     return body
 
 
-def _headers(target) -> dict:
-    return {"x-relay-provider": target.provider, "x-relay-model": target.model}
+def _headers(target, attempts) -> dict:
+    return {
+        "x-relay-provider": target.provider,
+        "x-relay-model": target.model,
+        "x-relay-attempts": str(len(attempts)),
+    }
 
 
 @router.post("/v1/chat/completions")
@@ -43,15 +47,15 @@ async def chat_completions(request: Request):
         raise BadRequest("Request body must be valid JSON") from exc
 
     if not body.get("stream"):
-        result, target = await gateway.chat(body)
-        return JSONResponse(result, headers=_headers(target))
+        result, target, attempts = await gateway.chat(body)
+        return JSONResponse(result, headers=_headers(target, attempts))
 
     opened = await gateway.open_stream(body)
 
     async def events():
         try:
-            if opened.first is not None:
-                yield sse_data(opened.first)
+            for c in opened.head:
+                yield sse_data(c)
             async for c in opened.rest:
                 yield sse_data(c)
         except RelayError as exc:
@@ -65,5 +69,5 @@ async def chat_completions(request: Request):
     return StreamingResponse(
         events(),
         media_type="text/event-stream",
-        headers={"cache-control": "no-cache", **_headers(opened.target)},
+        headers={"cache-control": "no-cache", **_headers(opened.target, opened.attempts)},
     )

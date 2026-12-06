@@ -2,6 +2,14 @@
 # environment variable (set it in .env, see .env.example).
 default_max_tokens: 4096
 
+reliability:
+  max_attempts: 2              # calls per target incl. the first (retries only on retryable errors)
+  base_delay_s: 0.2            # exponential backoff with full jitter
+  max_delay_s: 2.0
+  first_chunk_timeout_s: 30    # streams: max wait for the first content
+  breaker_failure_threshold: 5 # consecutive failures that open a provider's breaker
+  breaker_reset_s: 30          # open -> half-open after this pause
+
 providers:
   anthropic:
     type: anthropic
@@ -30,13 +38,16 @@ providers:
 
 aliases:
   smart:
-    description: Strong general model
+    description: Strong general model, with fallback to another provider and a local model
     targets:
       - {provider: anthropic, model: claude-sonnet-5-5}
+      - {provider: openai, model: gpt-5}        # pick your second provider's model here
+      - {provider: ollama, model: llama3.2}
   fast:
     description: Cheap, quick model
     targets:
       - {provider: anthropic, model: claude-haiku-5-5}
+      - {provider: ollama, model: llama3.2}
   local:
     targets:
       - {provider: ollama, model: llama3.2}

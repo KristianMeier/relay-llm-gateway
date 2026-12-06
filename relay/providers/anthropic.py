@@ -265,7 +265,7 @@ class AnthropicProvider(Provider):
         if not key:
             raise ProviderError(
                 f"{self.name}: no API key (set {self.config.api_key_env})",
-                provider=self.name, status_code=500, retryable=True, kind="config",
+                provider=self.name, status_code=500, retryable=False, kind="config",
             )
         headers = {"x-api-key": key, "anthropic-version": API_VERSION, "content-type": "application/json"}
         if "fallbacks" in body:

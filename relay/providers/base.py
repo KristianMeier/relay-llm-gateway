@@ -16,7 +16,7 @@ from collections.abc import AsyncIterator
 import httpx
 
 from relay.config import ProviderConfig
-from relay.errors import BadRequest, ProviderError, status_is_retryable
+from relay.errors import BadRequest, ProviderError, client_status_for, status_is_retryable
 
 
 class Provider(ABC):
@@ -52,15 +52,18 @@ class Provider(ABC):
     def http_error(self, response: httpx.Response, body: bytes | None = None) -> ProviderError:
         text = (body if body is not None else response.content).decode(errors="replace")[:500]
         status = response.status_code
-        retryable = status_is_retryable(status)
-        # Client errors (bad request, auth) are passed through with their status;
-        # retryable upstream errors become 502/503/504-ish for the client.
-        client_status = status if not retryable or status == 429 else 502
+        retry_after = None
+        try:
+            retry_after = float(response.headers.get("retry-after", ""))
+        except ValueError:
+            pass
         return ProviderError(
             f"{self.name} returned HTTP {status}: {text}",
             provider=self.name,
-            status_code=client_status,
-            retryable=retryable,
+            status_code=client_status_for(status),
+            retryable=status_is_retryable(status),
+            upstream_status=status,
+            retry_after=retry_after,
         )
 
     def transport_error(self, exc: Exception) -> ProviderError:

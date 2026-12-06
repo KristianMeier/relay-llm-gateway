@@ -42,10 +42,20 @@ class AliasConfig(BaseModel):
     description: str = ""
 
 
+class ReliabilityConfig(BaseModel):
+    max_attempts: int = 2           # calls per target, first try included
+    base_delay_s: float = 0.2       # backoff window for the first retry
+    max_delay_s: float = 2.0        # backoff window cap
+    first_chunk_timeout_s: float = 30.0  # stream: max wait for the first content
+    breaker_failure_threshold: int = 5   # consecutive failures that open a breaker
+    breaker_reset_s: float = 30.0        # open -> half-open after this pause
+
+
 class Settings(BaseModel):
     providers: dict[str, ProviderConfig]
     aliases: dict[str, AliasConfig] = Field(default_factory=dict)
     default_max_tokens: int = 4096
+    reliability: ReliabilityConfig = Field(default_factory=ReliabilityConfig)
 
     @classmethod
     def load(cls, path: str | os.PathLike | None = None) -> "Settings":

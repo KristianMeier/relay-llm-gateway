@@ -10,7 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from relay.api import chat, models
+from relay.api import admin, chat, models
 from relay.config import Settings
 from relay.errors import BadRequest, RelayError
 from relay.gateway import Gateway
@@ -18,10 +18,10 @@ from relay.gateway import Gateway
 log = logging.getLogger("relay")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, gateway: Gateway | None = None) -> FastAPI:
     load_dotenv()
     settings = settings or Settings.load()
-    gateway = Gateway(settings)
+    gateway = gateway or Gateway(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -48,6 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(chat.router)
     app.include_router(models.router)
+    app.include_router(admin.router)
     return app
 
 

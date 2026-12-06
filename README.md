@@ -9,7 +9,7 @@
 | Fase | Indhold | Status |
 |---|---|---|
 | 1 | Proxy: `/v1/chat/completions` (med og uden streaming), `/v1/models`, tre adaptere, aliaser | ✅ |
-| 2 | Pålidelighed: retries, fallback, circuit breaker, fejlsimulator | – |
+| 2 | Pålidelighed: retries, fallback, circuit breaker, fejlsimulator | ✅ |
 | 3 | Nøgler, budgetter og rate limits | – |
 | 4 | Eksakt og semantisk cache | – |
 | 5 | Smart routing | – |
@@ -23,10 +23,11 @@
 flowchart LR
     C[Klient<br/>OpenAI SDK] -->|/v1/chat/completions| API[FastAPI]
     API --> GW[Gateway<br/>alias → targets]
-    GW --> A[Anthropic-adapter<br/>/v1/messages]
-    GW --> O[OpenAI-kompatibel adapter<br/>/chat/completions]
-    GW --> L[Ollama-adapter<br/>/api/chat]
-    GW --> F[Falsk udbyder]
+    GW --> R[Retry + fallback<br/>circuit breaker pr. udbyder]
+    R --> A[Anthropic-adapter<br/>/v1/messages]
+    R --> O[OpenAI-kompatibel adapter<br/>/chat/completions]
+    R --> L[Ollama-adapter<br/>/api/chat]
+    R --> F[Falsk udbyder]
     A --> AU[(Anthropic)]
     O --> OU[(OpenAI, Groq, vLLM …)]
     L --> LU[(Ollama)]
@@ -61,6 +62,45 @@ Ting fra den aktuelle Anthropic-dokumentation (API-version `2026-10-21`), som ad
 
 Ollamas `/api/chat` har tool-argumenter som objekter og ingen id på tool calls. Gatewayen laver `call_…`-id'er og slår værktøjsnavnet op igen, når et `tool`-svar kommer tilbage (`tool_name`). Billeder skal være base64-data-URL'er. `max_tokens` bliver til `options.num_predict`.
 
+## Pålidelighed (fase 2)
+
+Et alias er en fallback-kæde. `smart` er f.eks. Anthropic → en anden OpenAI-kompatibel udbyder → lokal Ollama. For hvert mål i kæden:
+
+| Fejl | Prøv igen på samme udbyder? | Fallback til næste? | Tæller i circuit breaker? |
+|---|---|---|---|
+| Timeout, connection refused/reset | ja | ja | ja |
+| HTTP 408, 409, 425, 429, 5xx, 529 (overloaded) | ja (`Retry-After` respekteres) | ja | ja |
+| HTTP 401, 403, 404 fra udbyderen, manglende nøgle | nej | ja | ja |
+| HTTP 400, 413, 422 (forespørgslen er forkert) | nej | nej, fejlen går til klienten | nej |
+| Stream, der fejler eller går i stå før første indhold | ja | ja | ja |
+| Stream, der fejler efter indhold er sendt | – | nej, fejlen sendes i streamen | ja |
+
+- **Backoff:** eksponentiel med "full jitter": pausen før retry nummer *n* er tilfældig i `[0, min(max_delay, base·2ⁿ⁻¹)]`.
+- **Circuit breaker pr. udbyder:** den åbner efter `breaker_failure_threshold` fejl i træk. Imens springes udbyderen over uden at blive kaldt. Efter `breaker_reset_s` er den halvåben, og præcis én prøve-forespørgsel slipper igennem. Lykkes den, lukker breakeren. Fejler den, åbner den igen.
+- **Streams:** gatewayen venter med at vælge udbyder, til den første chunk med indhold er kommet (maks. `first_chunk_timeout_s`). Derfor kan en udbyder, der fejler eller hænger, før den har sendt noget, udskiftes, uden at klienten opdager det. En fejl midt i et svar kan ikke skjules uden at blande to modellers tekst. Den sendes som en `error`-event, og `[DONE]` udelades, så klienten ikke tror, svaret var komplet.
+- Svaret har headeren `x-relay-attempts`, så du kan se, hvor mange forsøg der skulle til.
+
+**Fejlsimulator:** den falske udbyder kan sættes til `error` (valgfri status), `timeout`, `connection`, `cut_stream` (efter *n* chunks), `stall` og `latency_ms`, med en `failure_rate`. Det kan gøres i `relay.yaml` eller mens den kører:
+
+```bash
+curl -X POST localhost:8000/admin/providers/fake/fake -d '{"fail_mode": "connection"}'
+curl localhost:8000/admin/health      # status for circuit breakers
+```
+
+`tests/test_reliability.py` viser fallback ved hver fejltype, både med og uden streaming.
+
+**Demo** (`uv run python scripts/demo_failover.py`): 8 klienter med den officielle OpenAI-klient i 20 s, halvdelen med streaming. Primary tages ned (connection refused) efter 5 s, hænger (timeouts) fra 10 s og er rask igen efter 15 s:
+
+| Periode | Primary er | Forespørgsler | Fejl hos klienterne | Betjent af primary / secondary |
+|---|---|---:|---:|---|
+| 0–5 s | rask | 353 | 0 | 353 / 0 |
+| 5–10 s | nede | 407 | 0 | 4 / 403 |
+| 10–15 s | hænger | 391 | 0 | 0 / 391 |
+| 15–20 s | rask igen | 486 | 0 | 387 / 99 |
+| **I alt** | | **1637** | **0 (100 % succes)** | |
+
+Breakeren åbnede 0,1 s efter nedbruddet. Halvåbne prøver hvert 2. sekund fandt udbyderen rask igen 1,3 s efter, den kom tilbage. Imens hang ingen klient på den døde udbyder, kun den ene prøve-forespørgsel. Den fulde tabel pr. sekund står i [docs/failover-demo.md](docs/failover-demo.md).
+
 ## Quickstart
 
 ```bash
@@ -94,9 +134,13 @@ Testene kalder aldrig rigtige udbydere. Upstream-værter er `*.test`-navne, som 
 
 - **Pakkespejl:** maskinen har `UV_INDEX_URL` sat til et internt spejl, som ikke kunne nås. Projektet er installeret fra offentlig PyPI (`UV_INDEX_URL=https://pypi.org/simple`).
 - **Lange stier på Windows:** projektmappen ligger så dybt, at nogle filer i `openai`-pakken kom over Windows' grænse på 260 tegn, og importen fejlede. Løsning: læg det virtuelle miljø et kortere sted med `UV_PROJECT_ENVIRONMENT`.
+- **Demoens første sekund** har p50 på ~500 ms. Det er opstart (første forbindelser og import), ikke fallback.
 - **`anthropic`-SDK'et bruges ikke:** version 1.x bygger på `httpx2`, som `respx` ikke kan mocke. Opgaven kræver `httpx` og `respx`, så Anthropic-adapteren taler rå HTTP. Det giver også fuld kontrol over oversættelsen af stream-events.
 
 ## Kendte begrænsninger
+
+- Circuit breakers og fejlsimulatorens tilstand lever i hukommelsen i én proces. Med flere instanser har hver instans sine egne breakers.
+- En stream, der fejler efter, at indhold er sendt, kan ikke reddes (se ovenfor).
 
 - Kun `n=1`. `logprobs`, `audio` og `/v1/responses` understøttes ikke.
 - Tvunget værktøjsvalg på Sonnet/Opus 5.5 er "best effort" (se ovenfor).
