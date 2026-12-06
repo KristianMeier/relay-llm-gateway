@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 
 class ProviderConfig(BaseModel):
-    type: Literal["anthropic", "openai_compat", "ollama", "fake"]
+    type: Literal["anthropic", "openai_compat", "ollama", "fake", "local"]
     base_url: str | None = None
     api_key_env: str | None = None
     timeout_s: float = 60.0
@@ -40,6 +40,9 @@ class AliasConfig(BaseModel):
 
     targets: list[Target]
     description: str = ""
+    # Semantic cache only for aliases marked safe: answers that don't depend
+    # on who asks or when (FAQ, docs, translations), never on personal data.
+    semantic_cache: bool = False
 
 
 class ReliabilityConfig(BaseModel):
@@ -58,6 +61,16 @@ class AuthConfig(BaseModel):
     budget_warn_ratio: float = 0.8
 
 
+class CacheConfig(BaseModel):
+    exact_enabled: bool = True
+    exact_ttl_s: int = 3600
+    semantic_threshold: float = 0.97   # chosen from evals/semantic_cache (see README)
+    semantic_ttl_s: int = 3600
+    semantic_max_entries: int = 5000   # per namespace (team + alias + system prompt)
+    embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    embedding_cache_dir: str | None = None
+
+
 class Price(BaseModel):
     input_usd_per_mtok: float
     output_usd_per_mtok: float
@@ -69,6 +82,7 @@ class Settings(BaseModel):
     default_max_tokens: int = 4096
     reliability: ReliabilityConfig = Field(default_factory=ReliabilityConfig)
     auth: AuthConfig = Field(default_factory=AuthConfig)
+    cache: CacheConfig = Field(default_factory=CacheConfig)
     # Overridden by the DATABASE_URL / REDIS_URL environment variables.
     database_url: str = "sqlite+aiosqlite:///./relay.db"
     redis_url: str = "redis://localhost:6379/0"

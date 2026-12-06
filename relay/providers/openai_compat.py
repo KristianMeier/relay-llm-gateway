@@ -19,6 +19,7 @@ GATEWAY_FIELDS = {"stream", "relay"}
 
 class OpenAICompatProvider(Provider):
     default_base_url = "https://api.openai.com/v1"
+    supports_embeddings = True
 
     def _headers(self) -> dict:
         key = self.config.api_key()
@@ -58,3 +59,14 @@ class OpenAICompatProvider(Provider):
         except httpx.TransportError as exc:
             raise self.transport_error(exc) from exc
         raise ProviderError(f"{self.name} stream ended without [DONE]", provider=self.name, kind="stream")
+
+    async def embed(self, inputs: list[str], model: str, body: dict) -> dict:
+        req = {k: v for k, v in body.items() if k in ("dimensions", "user")}
+        req.update(model=model, input=inputs, encoding_format="float")
+        try:
+            r = await self.client.post("/embeddings", json=req, headers=self._headers())
+        except httpx.TransportError as exc:
+            raise self.transport_error(exc) from exc
+        if r.status_code >= 400:
+            raise self.http_error(r)
+        return r.json()

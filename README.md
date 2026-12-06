@@ -11,7 +11,7 @@
 | 1 | Proxy: `/v1/chat/completions` (med og uden streaming), `/v1/models`, tre adaptere, aliaser | ✅ |
 | 2 | Pålidelighed: retries, fallback, circuit breaker, fejlsimulator | ✅ |
 | 3 | Nøgler, budgetter og rate limits | ✅ (kun testet mod SQLite/fakeredis, se nedenfor) |
-| 4 | Eksakt og semantisk cache | – |
+| 4 | Eksakt og semantisk cache, `/v1/embeddings` | ✅ |
 | 5 | Smart routing | – |
 | 6 | Guardrails | – |
 | 7 | Observability og admin-UI | – |
@@ -24,13 +24,17 @@ flowchart LR
     C[Klient<br/>OpenAI SDK] -->|/v1/chat/completions| AUTH[Auth<br/>API-nøgle → team]
     AUTH --> RL[Rate limit<br/>token buckets i Redis]
     RL --> BUD[Budget-tjek<br/>kr./måned]
-    BUD --> GW[Gateway<br/>alias → targets]
+    BUD --> CA{Cache<br/>eksakt + semantisk}
+    CA -->|hit| C
+    CA -.-> RE[(Redis)]
+    CA -->|miss| GW[Gateway<br/>alias → targets]
     GW -.-> LOG[(Postgres<br/>kald-log)]
     GW --> R[Retry + fallback<br/>circuit breaker pr. udbyder]
     R --> A[Anthropic-adapter<br/>/v1/messages]
     R --> O[OpenAI-kompatibel adapter<br/>/chat/completions]
     R --> L[Ollama-adapter<br/>/api/chat]
     R --> F[Falsk udbyder]
+    R --> E[Lokale embeddings<br/>fastembed]
     A --> AU[(Anthropic)]
     O --> OU[(OpenAI, Groq, vLLM …)]
     L --> LU[(Ollama)]
@@ -133,6 +137,37 @@ curl -H "$H" "localhost:8000/admin/calls?limit=20"
 
 `kundeservice` fik advarslen ved 81 % og blev stoppet ved 100 %. Hele rapporten med opdeling pr. model står i [docs/usage-report.md](docs/usage-report.md). Testene i `tests/test_tenancy.py` dækker nøgler, RPM, TPM, nøgler hver for sig, 80/100 % budget, genopbygning af budget fra Postgres, at Redis kan være nede, kald-loggen og rapporten.
 
+## Caching (fase 4)
+
+Cachen ligger efter budget-tjekket. Et cache-hit tæller derfor stadig i rate limit, men koster 0 kr. og logges med `cache_hit = true`. Svaret har headeren `x-relay-cache: miss | exact | semantic`. Ved semantiske hits kommer `x-relay-cache-score` med.
+
+**Eksakt cache** (alle aliaser): SHA-256 af den normaliserede forespørgsel. Normaliseringen beholder alt, der kan ændre svaret: model, beskeder, værktøjer, temperatur, længde, format og seed. Felter som `stream`, `stream_options`, `user` og `metadata` falder væk. Whitespace bliver samlet til ét mellemrum, så `"Hej  verden "` og `"Hej verden"` rammer det samme. Store og små bogstaver bevares. En stream og en almindelig forespørgsel deler cache: en stream bliver samlet til et svar og gemt, og et cachet svar kan afspilles som stream.
+
+**Semantisk cache** (kun aliaser med `semantic_cache: true`, i `relay.yaml` kun `faq`): embedding af brugerens spørgsmål med en lokal model (`paraphrase-multilingual-MiniLM-L12-v2`, 0,2 GB, CPU). Ingen tekst forlader maskinen. Den bruges kun til forespørgsler med én brugerbesked og uden værktøjer. I en samtale afhænger svaret af de tidligere beskeder, og dem ser cachen ikke. Navnerummet er team + alias + system-prompt + svarindstillinger, så kun selve spørgsmålet sammenlignes.
+
+Fælles regler: cachen er pr. team. Kun svar med `finish_reason` `stop` eller `tool_calls` gemmes, så fejl og afkortede svar ikke caches. `Cache-Control: no-cache` springer opslaget over, og `no-store` hverken læser eller skriver. Er Redis nede, kører gatewayen videre uden cache.
+
+### Tærskel for den semantiske cache
+
+Testsæt: 50 danske spørgsmål i cachen. Til hvert af dem hører 2 omformuleringer, der skal få det cachede svar, og 1 svær negativ, der ligner, men kræver et andet svar ("hårdkogt" i stedet for "blødkogt", "Sverige" i stedet for "Norge", "første" i stedet for "sidste" tog). Dertil kommer 30 urelaterede spørgsmål. Tærsklen er valgt på halvdelen af grupperne, som den laveste uden forkerte hits. Tabellen herunder er målt på den anden halvdel (90 opslag), som ikke indgik i valget:
+
+| tærskel | hit rate | fanget af parafraser | forkerte hits (andel af hits) |
+|---:|---:|---:|---:|
+| 0.70 | 57 % | 80 % | 11 af 51 (22 %) |
+| 0.80 | 39 % | 58 % | 6 af 35 (17 %) |
+| 0.85 | 34 % | 52 % | 5 af 31 (16 %) |
+| 0.90 | 19 % | 30 % | 2 af 17 (12 %) |
+| 0.92 | 18 % | 30 % | 1 af 16 (6 %) |
+| 0.94 | 10 % | 18 % | 0 af 9 (0 %) |
+| 0.95 | 7 % | 12 % | 0 af 6 (0 %) |
+| **0.97 (valgt)** | **4 %** | **8 %** | **0 af 4 (0 %)** |
+
+Alle forkerte hits kom fra de svære negativer. Ingen af de urelaterede spørgsmål kom over 0,59. Konklusionen er ubehagelig, men klar: **med den lille model overlapper "samme spørgsmål sagt anderledes" og "næsten samme spørgsmål" for meget.** "Hvordan koger man et hårdkogt æg?" scorer 0,966 mod "… blødkogt æg?", mens medianen for ægte omformuleringer er 0,84. En sikker tærskel fanger derfor kun de omformuleringer, der næsten er ord for ord. Det er stadig nyttigt til FAQ-trafik, hvor mange stiller det samme spørgsmål med små variationer, og et hit tager 20 ms i stedet for et kald upstream. Men det er ikke en stor besparelse. Derfor er semantisk cache slået fra som standard og kun slået til på `faq`. Hele tabellen med dev-tal, score-fordeling og de tætteste fejl står i [docs/semantic-cache-eval.md](docs/semantic-cache-eval.md). Kør selv: `uv run python evals/semantic_cache/run.py`.
+
+### Embeddings
+
+`POST /v1/embeddings` går gennem samme kæde som chat (auth, rate limit, budget, retry/fallback, kald-log). Udbydere uden embeddings, som Anthropic, springes over i et alias. Aliaset `embed` bruger den lokale model gratis. OpenAI-kompatible udbydere og Ollama (`/api/embed`) kan også bruges. Den officielle klient beder om base64 som standard, og både `float` og `base64` virker.
+
 ## Quickstart
 
 ```bash
@@ -150,7 +185,7 @@ client = OpenAI(base_url="http://localhost:8000/v1", api_key="rk-...")  # nøgle
 r = client.chat.completions.create(model="smart", messages=[{"role": "user", "content": "Hej!"}])
 ```
 
-Modelnavne er enten et alias fra `relay.yaml` (`smart`, `fast`, `local`, `echo`) eller `<udbyder>/<model>`, f.eks. `anthropic/claude-opus-5-5`. Svaret har headerne `x-relay-provider` og `x-relay-model`, så du kan se, hvem der svarede.
+Modelnavne er enten et alias fra `relay.yaml` (`smart`, `fast`, `faq`, `local`, `echo`, `embed`) eller `<udbyder>/<model>`, f.eks. `anthropic/claude-opus-5-5`. Svaret har headerne `x-relay-provider` og `x-relay-model`, så du kan se, hvem der svarede.
 
 `scripts/smoke.py` kører tekst, streaming og tool calls mod en kørende gateway med den officielle klient (`uv run python scripts/smoke.py echo smart`). Modellen `echo` er gratis. De andre kalder rigtige udbydere.
 
@@ -170,6 +205,7 @@ Testene kalder aldrig rigtige udbydere. Upstream-værter er `*.test`-navne, som 
 - **Redis-klienten prøvede igen med backoff som standard,** så et Redis-nedbrud kostede ~5 s pr. forespørgsel. Nu er der korte timeouts og ingen retries i klienten.
 - **Docker Desktop starter ikke** på udviklingsmaskinen (backend stopper før den er klar). Fase 3 er derfor kun kørt mod SQLite og fakeredis indtil videre. SQL'en er skrevet portabelt (SQLAlchemy), men er ikke kørt mod Postgres endnu.
 - **Demoens første sekund** har p50 på ~500 ms. Det er opstart (første forbindelser og import), ikke fallback.
+- **Den første semantiske tærskel (0,95) var gættet.** Målingen viste, at den giver forkerte hits på svære negativer ("hårdkogt" vs. "blødkogt" æg: 0,966), så den blev hævet til 0,97. Det kostede de fleste hits.
 - **`anthropic`-SDK'et bruges ikke:** version 1.x bygger på `httpx2`, som `respx` ikke kan mocke. Opgaven kræver `httpx` og `respx`, så Anthropic-adapteren taler rå HTTP. Det giver også fuld kontrol over oversættelsen af stream-events.
 
 ## Kendte begrænsninger
@@ -178,6 +214,8 @@ Testene kalder aldrig rigtige udbydere. Upstream-værter er `*.test`-navne, som 
 - En stream, der fejler efter, at indhold er sendt, kan ikke reddes (se ovenfor).
 - Kald, der allerede kører, når budgettet slipper op, får lov at gøre sig færdige. Et team kan derfor overskride sit budget med prisen for de kald, der er i gang.
 - Pris på cachede input-tokens (Anthropics prompt caching) er ikke med i pristabellen. Alle prompt-tokens prissættes som almindeligt input, så prisen er en øvre grænse.
+- Semantisk cache med den lille lokale model fanger få omformuleringer (8 % ved den valgte tærskel). En større model (f.eks. `multilingual-e5-large`, 2,2 GB) er ikke målt endnu. Opslaget er brute force over højst 5.000 vektorer pr. navnerum. Ved mere end det skal der et vektorindeks til.
+- Den eksakte cache gemmer svaret som klartekst i Redis med en TTL. Når guardrails kommer i fase 6, sker maskeringen før cachen.
 - Tabellerne oprettes ved opstart (`create_all`). Der er ingen migrationer (Alembic) endnu.
 
 - Kun `n=1`. `logprobs`, `audio` og `/v1/responses` understøttes ikke.

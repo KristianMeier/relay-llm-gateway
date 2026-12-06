@@ -21,6 +21,7 @@ from relay.errors import BadRequest, ProviderError, client_status_for, status_is
 
 class Provider(ABC):
     default_base_url = ""
+    supports_embeddings = False
 
     def __init__(self, name: str, config: ProviderConfig, *, default_max_tokens: int = 4096):
         self.name = name
@@ -42,6 +43,10 @@ class Provider(ABC):
 
     @abstractmethod
     def stream(self, req: dict, model: str) -> AsyncIterator[dict]: ...
+
+    async def embed(self, inputs: list[str], model: str, body: dict) -> dict:
+        """Return an OpenAI `list` of float embeddings for `inputs`."""
+        raise ProviderError(f"{self.name} has no embeddings API", provider=self.name, kind="config")
 
     async def aclose(self) -> None:
         if self._client is not None:
@@ -151,3 +156,14 @@ def stop_list(req: dict) -> list[str] | None:
 
 def include_usage(req: dict) -> bool:
     return bool((req.get("stream_options") or {}).get("include_usage"))
+
+
+def embedding_response(model: str, vectors, prompt_tokens: int) -> dict:
+    """OpenAI's embeddings response, floats (base64 is applied by the API layer)."""
+    return {
+        "object": "list",
+        "model": model,
+        "data": [{"object": "embedding", "index": i, "embedding": [float(x) for x in v]}
+                 for i, v in enumerate(vectors)],
+        "usage": {"prompt_tokens": prompt_tokens, "total_tokens": prompt_tokens},
+    }

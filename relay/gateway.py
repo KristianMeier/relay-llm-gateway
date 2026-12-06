@@ -44,6 +44,15 @@ class Gateway:
     async def chat(self, body: dict) -> tuple[dict, Target, list[Attempt]]:
         return await self.router.chat(body, self.targets(body))
 
+    def embedding_targets(self, body: dict) -> list[Target]:
+        targets = [t for t in self.targets(body) if self.providers[t.provider].supports_embeddings]
+        if not targets:
+            raise BadRequest(f"The model '{body['model']}' has no embeddings", code="model_not_supported")
+        return targets
+
+    async def embed(self, inputs: list[str], body: dict) -> tuple[dict, Target, list[Attempt]]:
+        return await self.router.embed(inputs, body, self.embedding_targets(body))
+
     async def open_stream(self, body: dict) -> StreamResult:
         return await self.router.open_stream(body, self.targets(body))
 

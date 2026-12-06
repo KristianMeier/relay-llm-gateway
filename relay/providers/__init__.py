@@ -2,6 +2,7 @@ from relay.config import ProviderConfig
 from relay.providers.anthropic import AnthropicProvider
 from relay.providers.base import Provider
 from relay.providers.fake import FakeProvider
+from relay.providers.local import LocalEmbeddingProvider
 from relay.providers.ollama import OllamaProvider
 from relay.providers.openai_compat import OpenAICompatProvider
 
@@ -10,6 +11,7 @@ ADAPTERS: dict[str, type[Provider]] = {
     "openai_compat": OpenAICompatProvider,
     "ollama": OllamaProvider,
     "fake": FakeProvider,
+    "local": LocalEmbeddingProvider,
 }
 
 

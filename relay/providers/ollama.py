@@ -19,6 +19,7 @@ import httpx
 from relay.errors import BadRequest, ProviderError
 from relay.providers.base import (
     Provider,
+    embedding_response,
     chunk,
     completion,
     include_usage,
@@ -140,6 +141,18 @@ def from_ollama(obj: dict) -> dict:
 
 class OllamaProvider(Provider):
     default_base_url = "http://localhost:11434"
+
+    supports_embeddings = True
+
+    async def embed(self, inputs: list[str], model: str, body: dict) -> dict:
+        try:
+            r = await self.client.post("/api/embed", json={"model": model, "input": inputs})
+        except httpx.TransportError as exc:
+            raise self.transport_error(exc) from exc
+        if r.status_code >= 400:
+            raise self.http_error(r)
+        data = r.json()
+        return embedding_response(model, data.get("embeddings") or [], int(data.get("prompt_eval_count") or 0))
 
     async def chat(self, req: dict, model: str) -> dict:
         try:

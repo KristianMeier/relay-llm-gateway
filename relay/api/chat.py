@@ -9,6 +9,8 @@ import time
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from relay.cache.service import as_fresh_completion, assemble, completion_to_chunks
+from relay.config import Target
 from relay.errors import BadRequest, RelayError
 from relay.providers.base import include_usage
 from relay.sse import SSE_DONE, sse_data
@@ -58,6 +60,12 @@ async def chat_completions(request: Request):
     ticket = await pipeline.admit(principal, body)
     t0 = time.perf_counter()
 
+    cache = request.app.state.cache
+    cache_control = request.headers.get("cache-control", "").lower()
+    hit = await cache.lookup(principal.team_id, body, cache_control)
+    if hit is not None:
+        return await _cached_response(pipeline, ticket, body, hit, t0)
+
     if not body.get("stream"):
         try:
             result, target, attempts = await gateway.chat(body)
@@ -67,7 +75,8 @@ async def chat_completions(request: Request):
             raise
         await pipeline.finish(ticket, body, target=target, usage=result.get("usage"), latency_ms=_ms(t0),
                               attempts=len(attempts))
-        return JSONResponse(result, headers=_headers(target, attempts, ticket))
+        pipeline.background(cache.store(principal.team_id, body, result, cache_control))
+        return JSONResponse(result, headers={**_headers(target, attempts, ticket), "x-relay-cache": "miss"})
 
     # Always ask upstream for usage (for pricing and limits); pass the usage
     # chunk on only if the client asked for it.
@@ -81,14 +90,16 @@ async def chat_completions(request: Request):
         raise
 
     async def events():
-        usage, error = None, None
+        usage, error, seen = None, None, []
         try:
             for c in opened.head:
+                seen.append(c)
                 if c.get("usage"):
                     usage = c["usage"]
                 if want_usage or c.get("choices"):
                     yield sse_data(c)
             async for c in opened.rest:
+                seen.append(c)
                 if c.get("usage"):
                     usage = c["usage"]
                 if want_usage or c.get("choices"):
@@ -103,10 +114,35 @@ async def chat_completions(request: Request):
         finally:
             pipeline.finish_later(ticket, body, target=opened.target, usage=usage, latency_ms=_ms(t0),
                                   attempts=len(opened.attempts), error=error)
+        completed = assemble(seen)
+        if completed is not None:
+            pipeline.background(cache.store(principal.team_id, body, completed, cache_control))
         yield SSE_DONE
 
     return StreamingResponse(
         events(),
         media_type="text/event-stream",
-        headers={"cache-control": "no-cache", **_headers(opened.target, opened.attempts, ticket)},
+        headers={"cache-control": "no-cache", "x-relay-cache": "miss",
+                 **_headers(opened.target, opened.attempts, ticket)},
     )
+
+
+async def _cached_response(pipeline, ticket, body, hit, t0):
+    completion = as_fresh_completion(hit.completion)
+    target = Target(provider="cache", model=completion.get("model") or "")
+    await pipeline.finish(ticket, body, target=target, usage=None, latency_ms=_ms(t0), attempts=0,
+                          cache_hit=True)
+    headers = {"x-relay-provider": "cache", "x-relay-model": target.model, "x-relay-attempts": "0",
+               "x-relay-cache": hit.kind, "x-relay-cache-score": f"{hit.score:.4f}",
+               **ticket.budget.headers()}
+    if not body.get("stream"):
+        return JSONResponse(completion, headers=headers)
+    chunks = completion_to_chunks(completion, include_usage(body))
+
+    async def replay():
+        for c in chunks:
+            yield sse_data(c)
+        yield SSE_DONE
+
+    return StreamingResponse(replay(), media_type="text/event-stream",
+                             headers={"cache-control": "no-cache", **headers})

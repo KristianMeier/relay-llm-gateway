@@ -133,6 +133,14 @@ class FallbackRouter:
 
         return await self._run(targets, call)
 
+    async def embed(self, inputs: list[str], body: dict, targets: list[Target]) -> tuple[dict, Target, list[Attempt]]:
+        async def call(provider: Provider, target: Target):
+            result = await provider.embed(inputs, target.model, body)
+            self.breakers[target.provider].record_success()
+            return result
+
+        return await self._run(targets, call)
+
     async def open_stream(self, body: dict, targets: list[Target]) -> StreamResult:
         async def call(provider: Provider, target: Target):
             it = aiter(provider.stream(body, target.model))

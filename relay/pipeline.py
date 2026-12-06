@@ -83,7 +83,11 @@ class Pipeline:
     def finish_later(self, *args, **kwargs) -> None:
         """For streams: book the call without blocking (or being cancelled
         with) the response generator."""
-        task = asyncio.create_task(self.finish(*args, **kwargs))
+        self.background(self.finish(*args, **kwargs))
+
+    def background(self, coro) -> None:
+        """Run work that the client shouldn't wait for (cache writes)."""
+        task = asyncio.create_task(coro)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 

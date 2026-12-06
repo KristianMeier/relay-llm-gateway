@@ -16,6 +16,16 @@ auth:
   default_tpm: 100000
   budget_warn_ratio: 0.8  # warning header + log line at 80 % of the monthly budget
 
+cache:
+  exact_enabled: true     # identical requests (after normalization), every alias
+  exact_ttl_s: 3600
+  # Similar questions, only on aliases with semantic_cache: true. 0.97 is the
+  # lowest threshold with no wrong hits on the Danish eval set (README, fase 4).
+  semantic_threshold: 0.97
+  semantic_ttl_s: 3600
+  embedding_model: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+  # embedding_cache_dir: ./models   # where fastembed downloads the model (~0.2 GB)
+
 # Overridden by DATABASE_URL / REDIS_URL (docker compose sets them).
 database_url: sqlite+aiosqlite:///./relay.db
 redis_url: redis://localhost:6379/0
@@ -48,6 +58,10 @@ providers:
     base_url: http://localhost:11434
     models: [llama3.2]
 
+  local-embed:                # embeddings in-process (fastembed), no network, no cost
+    type: local
+    models: [sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2]
+
   fake:
     type: fake
     models: [echo]
@@ -66,6 +80,16 @@ aliases:
     targets:
       - {provider: anthropic, model: claude-haiku-5-5}
       - {provider: ollama, model: llama3.2}
+  faq:
+    description: Like fast, plus semantic cache. Only for questions where a near-identical question may get the same answer.
+    semantic_cache: true
+    targets:
+      - {provider: anthropic, model: claude-haiku-5-5}
+      - {provider: ollama, model: llama3.2}
+  embed:
+    description: Text embeddings (POST /v1/embeddings)
+    targets:
+      - {provider: local-embed, model: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}
   local:
     targets:
       - {provider: ollama, model: llama3.2}

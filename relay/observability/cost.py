@@ -9,7 +9,7 @@ from relay.config import Settings
 
 log = logging.getLogger("relay.cost")
 
-FREE_PROVIDER_TYPES = {"ollama", "fake"}
+FREE_PROVIDER_TYPES = {"ollama", "fake", "local"}
 
 
 class Pricing:

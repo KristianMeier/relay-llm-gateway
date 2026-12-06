@@ -37,6 +37,7 @@ from collections.abc import AsyncIterator
 from relay.errors import ProviderError, client_status_for, status_is_retryable
 from relay.providers.base import (
     Provider,
+    embedding_response,
     chunk,
     completion,
     include_usage,
@@ -120,6 +121,18 @@ class FakeProvider(Provider):
         ms = self.opts.get(key, 0)
         if ms:
             await asyncio.sleep(ms / 1000)
+
+    supports_embeddings = True
+
+    async def embed(self, inputs: list[str], model: str, body: dict) -> dict:
+        """Deterministic bag-of-words vectors (option `embedding_dim`, default 64)."""
+        from relay.cache.embeddings import HashEmbedder
+
+        self.calls += 1
+        await self._fail_before_response(self._failing_mode(), streaming=False)
+        await self._sleep("latency_ms")
+        vectors = HashEmbedder(int(self.opts.get("embedding_dim", 64))).embed_sync(inputs)
+        return embedding_response(model, vectors, sum(_count_tokens(t) for t in inputs))
 
     async def chat(self, req: dict, model: str) -> dict:
         self.calls += 1

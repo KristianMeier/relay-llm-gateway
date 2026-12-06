@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -13,8 +14,12 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from relay.api import admin, chat, models
+from relay.api import admin, chat, embeddings, models
 from relay.auth.budgets import Budgets
+from relay.cache.embeddings import Embedder, FastEmbedder
+from relay.cache.exact import ExactCache
+from relay.cache.semantic import SemanticCache
+from relay.cache.service import CacheService
 from relay.auth.keys import KeyStore
 from relay.config import Settings
 from relay.db import Database
@@ -41,6 +46,7 @@ def create_app(
     gateway: Gateway | None = None,
     redis=None,
     db: Database | None = None,
+    embedder: Embedder | None = None,
 ) -> FastAPI:
     load_dotenv()
     settings = settings or Settings.load()
@@ -53,10 +59,19 @@ def create_app(
         Budgets(redis, db, warn_ratio=settings.auth.budget_warn_ratio),
         Pricing(settings), CallLog(db),
     )
+    cc = settings.cache
+    semantic = None
+    if any(a.semantic_cache for a in settings.aliases.values()):
+        embedder = embedder or FastEmbedder.shared(cc.embedding_model, cc.embedding_cache_dir)
+        semantic = SemanticCache(redis, embedder, threshold=cc.semantic_threshold, ttl_s=cc.semantic_ttl_s,
+                                 max_entries=cc.semantic_max_entries)
+    cache = CacheService(settings, ExactCache(redis, cc.exact_ttl_s), semantic)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         await db.init()
+        if semantic is not None and isinstance(semantic.embedder, FastEmbedder):
+            pipeline.background(asyncio.to_thread(semantic.embedder.embed_sync, ["warm-up"]))  # load model
         yield
         await pipeline.drain()
         await pipeline.calllog.stop()
@@ -70,6 +85,7 @@ def create_app(
     app.state.keys = keys
     app.state.db = db
     app.state.redis = redis
+    app.state.cache = cache
 
     @app.exception_handler(RelayError)
     async def relay_error(_: Request, exc: RelayError):
@@ -91,6 +107,7 @@ def create_app(
 
     app.include_router(chat.router)
     app.include_router(models.router)
+    app.include_router(embeddings.router)
     app.include_router(admin.router)
     return app
 
