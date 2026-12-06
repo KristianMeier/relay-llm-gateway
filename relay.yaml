@@ -1,0 +1,45 @@
+# relay configuration. Secrets never go here: api_key_env names an
+# environment variable (set it in .env, see .env.example).
+default_max_tokens: 4096
+
+providers:
+  anthropic:
+    type: anthropic
+    api_key_env: ANTHROPIC_API_KEY
+    timeout_s: 120
+    models: [claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5]
+    options:
+      server_fallback: true   # Anthropic's own refusal fallback on Sonnet/Opus 5.5
+
+  openai:                     # any OpenAI-compatible API
+    type: openai_compat
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY
+    models: []
+
+  ollama:
+    type: ollama
+    base_url: http://localhost:11434
+    models: [llama3.2]
+
+  fake:
+    type: fake
+    models: [echo]
+    options:
+      latency_ms: 0
+
+aliases:
+  smart:
+    description: Strong general model
+    targets:
+      - {provider: anthropic, model: claude-sonnet-5-5}
+  fast:
+    description: Cheap, quick model
+    targets:
+      - {provider: anthropic, model: claude-haiku-5-5}
+  local:
+    targets:
+      - {provider: ollama, model: llama3.2}
+  echo:
+    targets:
+      - {provider: fake, model: echo}
