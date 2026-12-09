@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import redis.asyncio as aioredis
 from redis.asyncio.retry import Retry
@@ -20,6 +21,7 @@ from relay.cache.embeddings import Embedder, FastEmbedder
 from relay.cache.exact import ExactCache
 from relay.cache.semantic import SemanticCache
 from relay.cache.service import CacheService
+from relay.routing.smart_router import LocalModel, SmartRouter
 from relay.auth.keys import KeyStore
 from relay.config import Settings
 from relay.db import Database
@@ -38,6 +40,21 @@ def redis_client(url: str):
     and budget checks fail over quickly instead of stalling every request."""
     return aioredis.from_url(url, socket_timeout=0.5, socket_connect_timeout=0.5,
                              retry=Retry(NoBackoff(), retries=0))
+
+
+def _smart_router(settings: Settings, gateway: Gateway, embedder: Embedder | None) -> SmartRouter | None:
+    sr = settings.smart_routing
+    if sr is None:
+        return None
+    model = None
+    if sr.classifier == "local":
+        if Path(sr.local_model_path).exists():
+            model = LocalModel.load(sr.local_model_path)
+            embedder = embedder or FastEmbedder.shared(model.embedding_model, settings.cache.embedding_cache_dir)
+        else:
+            log.warning("no local classifier at %s: '%s' routes everything to %s",
+                        sr.local_model_path, sr.alias, sr.on_error)
+    return SmartRouter(sr, gateway, embedder, model)
 
 
 def create_app(
@@ -66,12 +83,14 @@ def create_app(
         semantic = SemanticCache(redis, embedder, threshold=cc.semantic_threshold, ttl_s=cc.semantic_ttl_s,
                                  max_entries=cc.semantic_max_entries)
     cache = CacheService(settings, ExactCache(redis, cc.exact_ttl_s), semantic)
+    router = _smart_router(settings, gateway, embedder)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         await db.init()
-        if semantic is not None and isinstance(semantic.embedder, FastEmbedder):
-            pipeline.background(asyncio.to_thread(semantic.embedder.embed_sync, ["warm-up"]))  # load model
+        for emb in {getattr(semantic, "embedder", None), getattr(router, "embedder", None)}:
+            if isinstance(emb, FastEmbedder):
+                pipeline.background(asyncio.to_thread(emb.embed_sync, ["warm-up"]))  # load the model
         yield
         await pipeline.drain()
         await pipeline.calllog.stop()
@@ -86,6 +105,7 @@ def create_app(
     app.state.db = db
     app.state.redis = redis
     app.state.cache = cache
+    app.state.router = router
 
     @app.exception_handler(RelayError)
     async def relay_error(_: Request, exc: RelayError):

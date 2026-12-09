@@ -1,0 +1,201 @@
+label	category	prompt
+easy	fakta	Hvad er hovedstaden i Portugal?
+easy	fakta	Hvornår blev Danmarks Grundlov underskrevet?
+easy	fakta	Hvor mange ben har en edderkop?
+easy	fakta	Hvilket grundstof har kemisk symbol Fe?
+easy	fakta	Hvem malede Mona Lisa?
+easy	fakta	Hvad er kogepunktet for vand ved havoverfladen i grader Celsius?
+easy	fakta	Hvor mange dage er der i et skudår?
+easy	fakta	Hvad hedder Danmarks længste å?
+easy	fakta	Hvilken planet er nærmest solen?
+easy	fakta	Hvad er det største ocean på Jorden?
+easy	fakta	Hvem opfandt telefonen?
+easy	fakta	Hvad står forkortelsen EU for?
+easy	fakta	Hvor mange regioner er der i Danmark?
+easy	fakta	Hvilket år faldt Berlinmuren?
+easy	fakta	Hvad er valutaen i Japan?
+easy	fakta	Hvor høj er Rundetårn ca.?
+easy	fakta	Hvad er den kemiske formel for vand?
+easy	fakta	Hvem skrev romanen Pelle Erobreren?
+easy	fakta	Hvad er det officielle sprog i Brasilien?
+easy	fakta	Hvor mange minutter er der i et døgn?
+easy	oversættelse	Oversæt til engelsk: Jeg kommer lidt for sent i dag.
+easy	oversættelse	Hvad hedder 'køleskab' på tysk?
+easy	oversættelse	Oversæt 'good morning' til dansk.
+easy	oversættelse	Oversæt til spansk: Hvor er togstationen?
+easy	oversættelse	Hvad betyder det engelske ord 'deadline' på dansk?
+easy	oversættelse	Oversæt til engelsk: Tak for i går, det var en hyggelig aften.
+easy	oversættelse	Oversæt 'merci beaucoup' til dansk.
+easy	oversættelse	Hvad hedder 'sommerferie' på engelsk?
+easy	oversættelse	Oversæt til tysk: Jeg vil gerne bestille et bord til to.
+easy	oversættelse	Oversæt til engelsk: Mødet er flyttet til torsdag kl. 10.
+easy	omskrivning	Ret stavefejlene: Jeg har ikke haft tid til at læse din mail endu, men jeg vender tilbage imorgen.
+easy	omskrivning	Gør denne sætning mere høflig: Send mig rapporten nu.
+easy	omskrivning	Skriv denne sætning i datid: Jeg går i skole og spiser frokost.
+easy	omskrivning	Forkort sætningen: På grund af det faktum at vejret var dårligt, valgte vi at blive hjemme.
+easy	omskrivning	Sæt kommaer korrekt: Da jeg kom hjem var der ingen der havde lavet mad.
+easy	omskrivning	Skriv 'Mødet er aflyst' mere formelt.
+easy	omskrivning	Lav denne overskrift kortere: Kommunen har besluttet at åbne en ny svømmehal i løbet af næste år.
+easy	omskrivning	Omskriv til aktiv form: Bogen blev læst af mange studerende.
+easy	omskrivning	Ret grammatikken: Ham og mig gik til biografen i går.
+easy	omskrivning	Skriv sætningen i flertal: Katten sover på sofaen.
+easy	klassifikation	Er denne anmeldelse positiv eller negativ: Maden var kold og tjeneren var uhøflig.
+easy	klassifikation	Hvilket sprog er denne sætning på: Ich habe keine Zeit.
+easy	klassifikation	Er 'tomat' en frugt eller en grøntsag botanisk set?
+easy	klassifikation	Er denne mail spam: Du har vundet 10.000 kr! Klik her for at hente din præmie.
+easy	klassifikation	Hvilken kategori hører 'hammer' til: værktøj, mad eller tøj?
+easy	klassifikation	Er denne sætning et spørgsmål eller en påstand: Solen står op i øst.
+easy	klassifikation	Er 17 et lige eller ulige tal?
+easy	klassifikation	Er denne kundehenvendelse en klage eller et spørgsmål: Hvornår åbner I på mandag?
+easy	klassifikation	Hvilket af disse dyr er et pattedyr: haj, delfin, ørred?
+easy	klassifikation	Er følgende tekst formel eller uformel: Hej du, ses vi i aften?
+easy	regning	Hvad er 48 gange 12?
+easy	regning	Hvad er 15 procent af 600?
+easy	regning	Hvor mange sekunder er der på en time?
+easy	regning	Hvad er kvadratroden af 144?
+easy	regning	Hvad er 1250 divideret med 25?
+easy	regning	Hvad er 3/4 som decimaltal?
+easy	regning	Hvor mange centimeter er 2,5 meter?
+easy	regning	Hvad er 2 i tiende potens?
+easy	regning	Hvis en vare koster 200 kr. og er sat 25 % ned, hvad koster den så?
+easy	regning	Hvad er summen af 347 og 589?
+easy	hverdag	Giv mig tre idéer til en hurtig aftensmad.
+easy	hverdag	Hvordan koger man ris?
+easy	hverdag	Hvad skal jeg huske at pakke til en weekendtur?
+easy	hverdag	Foreslå et navn til en guldfisk.
+easy	hverdag	Hvor længe skal en pizza bage i ovnen ved 220 grader?
+easy	hverdag	Hvordan fjerner jeg kalk fra en elkedel?
+easy	hverdag	Skriv en kort fødselsdagshilsen til min kollega Mette.
+easy	hverdag	Hvad er en god undskyldning-sms, når man kommer 10 minutter for sent?
+easy	hverdag	Hvilke grøntsager er i sæson i Danmark i oktober?
+easy	hverdag	Skriv en indkøbsliste til pandekager.
+easy	definition	Hvad betyder ordet 'empati'?
+easy	definition	Hvad er en metafor?
+easy	definition	Hvad er BNP?
+easy	definition	Forklar kort hvad en algoritme er.
+easy	definition	Hvad betyder forkortelsen CPU?
+easy	definition	Hvad er et synonym for 'glad'?
+easy	definition	Hvad er en haiku?
+easy	definition	Hvad er forskellen på 'nogen' og 'nogle'?
+easy	definition	Hvad betyder 'ad hoc'?
+easy	definition	Hvad er en router?
+easy	format	Lav denne liste alfabetisk: æble, banan, citron, appelsin, kiwi.
+easy	format	Skriv datoen 3. marts 2027 i formatet ÅÅÅÅ-MM-DD.
+easy	format	Lav en punktliste med ugens dage.
+easy	format	Skriv tallet 1.234.567 med ord.
+easy	format	Konverter 'hej verden' til store bogstaver.
+easy	format	Lav en tabel med to kolonner: land og hovedstad, for Danmark, Sverige og Norge.
+easy	format	Sorter tallene fra mindst til størst: 42, 7, 19, 3, 88.
+easy	format	Skriv navnene i formatet efternavn, fornavn: Anne Hansen, Peter Nielsen.
+easy	format	Lav en JSON-liste med tre farver.
+easy	format	Tæl antallet af ord i sætningen: Den hurtige brune ræv springer over den dovne hund.
+easy	kode	Hvordan printer man 'Hej' i Python?
+easy	kode	Hvad gør len() i Python?
+easy	kode	Hvordan laver man en kommentar i JavaScript?
+easy	kode	Hvad er kommandoen til at se filer i en mappe i Linux?
+easy	kode	Hvordan skriver man en for-løkke fra 1 til 5 i Python?
+easy	kode	Hvad er forskellen på = og == i Python?
+easy	kode	Hvordan laver man en ny git-branch?
+easy	kode	Hvad står HTML for?
+easy	kode	Hvordan konverterer man en streng til et heltal i Python?
+easy	kode	Hvordan vælger man alle rækker fra tabellen kunder i SQL?
+easy	hilsen	Hej! Hvordan har du det?
+easy	hilsen	Tak for hjælpen!
+easy	hilsen	God morgen, kan du hjælpe mig med noget?
+easy	hilsen	Hvad kan du hjælpe med?
+easy	hilsen	Fortæl en kort vittighed.
+easy	resume	Opsummer i én sætning: Kommunen har vedtaget et budget, der giver flere penge til skoler og ældrepleje, men hæver parkeringsafgifterne i midtbyen.
+easy	resume	Hvad er hovedbudskabet: Husk at slukke lyset og lukke vinduerne, når du forlader kontoret som den sidste.
+easy	resume	Giv denne tekst en overskrift: Togene kører igen efter signalfejlen ved Roskilde, men der kan stadig være forsinkelser resten af dagen.
+easy	resume	Opsummer: Mødet blev holdt tirsdag. Vi aftalte at lancere den nye hjemmeside 1. maj og at Sara står for testen.
+easy	resume	Udtræk datoen fra teksten: Vi ses til sommerfesten lørdag den 14. juni kl. 18.
+easy	fakta	Hvad er den gennemsnitlige levetid for en hund?
+easy	fakta	Hvor ligger Eiffeltårnet?
+easy	fakta	Hvad er den største ø i Danmark?
+easy	fakta	Hvem var Danmarks statsminister under Anden Verdenskrig i 1940?
+easy	fakta	Hvad hedder den største by på Fyn?
+easy	regning	Hvor mange uger er der i et år?
+easy	regning	Hvad er 7 gange 8?
+easy	regning	Hvad er 10 procent af 85?
+easy	oversættelse	Oversæt til fransk: Jeg hedder Peter.
+easy	oversættelse	Hvad hedder 'vindue' på engelsk?
+hard	ræsonnement	Tre venner deler en regning på 870 kr. Anna betaler dobbelt så meget som Bo, og Carl betaler 90 kr. mere end Bo. Hvor meget betaler hver? Vis udregningen.
+hard	ræsonnement	Et tog kører fra Aarhus kl. 10.00 med 120 km/t mod København (190 km). Et andet tog kører fra København kl. 10.30 med 100 km/t mod Aarhus. Hvornår og hvor mødes de?
+hard	ræsonnement	Alle katte i huset er sorte eller hvide. Ingen hvide katte kan lide fisk. Misser kan lide fisk. Hvad kan vi konkludere om Misser, og hvilke antagelser kræver det?
+hard	ræsonnement	Jeg har 5 skjorter, 3 par bukser og 2 par sko, men to af skjorterne kan ikke bruges med de grå bukser. Hvor mange gyldige kombinationer har jeg? Forklar.
+hard	ræsonnement	En virksomhed øger prisen med 20 % og sænker den derefter med 20 %. Er prisen nu højere, lavere eller den samme som før? Forklar hvorfor, og generaliser til x %.
+hard	ræsonnement	I en klasse på 30 elever spiller 18 fodbold, 12 spiller håndbold, og 5 spiller begge dele. Hvor mange spiller hverken fodbold eller håndbold? Vis ræsonnementet.
+hard	ræsonnement	Hvis det tager 5 maskiner 5 minutter at lave 5 dimser, hvor lang tid tager det så 100 maskiner at lave 100 dimser? Forklar den typiske fejl.
+hard	ræsonnement	En snegl kravler 3 meter op ad en 10 meter høj mur om dagen og glider 2 meter ned om natten. Hvor mange dage tager det at nå toppen? Forklar.
+hard	ræsonnement	Du har to spande på 3 og 5 liter og ubegrænset vand. Hvordan måler du præcis 4 liter? Giv trinene.
+hard	ræsonnement	Et lån på 200.000 kr. med 4 % årlig rente afdrages som annuitet over 10 år. Hvad er den årlige ydelse, og hvor meget betales der i alt i renter?
+hard	kode	Skriv en Python-funktion, der finder den længste fælles delsekvens (LCS) af to strenge med dynamisk programmering, og forklar tidskompleksiteten.
+hard	kode	Forklar forskellen på asyncio, threading og multiprocessing i Python, og hvornår man bør vælge hvad. Giv et kort eksempel på hver.
+hard	kode	Find fejlen: def gennemsnit(tal): return sum(tal) / len(tal) - den crasher nogle gange i produktion. Hvorfor, og hvordan gør man den robust?
+hard	kode	Skriv en SQL-forespørgsel, der for hver kunde finder deres tre seneste ordrer og den samlede værdi af dem. Tabeller: kunder(id, navn), ordrer(id, kunde_id, dato, beløb).
+hard	kode	Design en rate limiter med token bucket i Redis, der virker korrekt på tværs af flere servere. Forklar race conditions, og hvordan Lua-scripts løser dem.
+hard	kode	Skriv en TypeScript-funktion, der debouncer et asynkront kald og annullerer tidligere løfter korrekt. Forklar faldgruberne.
+hard	kode	Forklar hvordan en B-træ-indeksering fungerer i en database, og hvorfor den er bedre end et binært søgetræ på disk.
+hard	kode	Refaktorer denne kode, så den bliver testbar, og forklar hvorfor: class Rapport: def lav(self): data = requests.get('https://api.example.com/salg').json(); return sum(d['beløb'] for d in data)
+hard	kode	Implementer en LRU-cache i Python uden at bruge functools, med O(1) get og put. Forklar datastrukturen.
+hard	kode	Hvordan vil du finde årsagen til en hukommelseslækage i en langtkørende Node.js-tjeneste? Beskriv en konkret fremgangsmåde og værktøjer.
+hard	kode	Skriv et regulært udtryk, der validerer et dansk CPR-nummer i formatet DDMMÅÅ-XXXX inkl. gyldige datoer, og forklar begrænsningerne ved at validere med regex.
+hard	kode	Forklar CAP-sætningen med konkrete eksempler på systemer, der vælger henholdsvis CP og AP.
+hard	analyse	Hvad er fordele og ulemper ved at indføre en fire-dages arbejdsuge i en dansk kommune? Overvej økonomi, service og trivsel.
+hard	analyse	Sammenlign lejebolig og ejerbolig for et ungt par i København med fokus på økonomi, risiko og fleksibilitet over 10 år.
+hard	analyse	En webshop har faldende konvertering, men stigende trafik. Opstil fem mulige forklaringer og hvordan man ville teste hver enkelt.
+hard	analyse	Analyser de etiske dilemmaer ved at bruge AI til at screene jobansøgninger, og foreslå konkrete tiltag mod bias.
+hard	analyse	Vurder argumenterne for og imod at Danmark indfører vejafgifter baseret på kørte kilometer.
+hard	analyse	Hvilke risici er der ved at flytte en virksomheds IT-systemer til skyen, og hvordan kan de reduceres? Strukturer svaret.
+hard	analyse	Forklar hvorfor korrelation ikke er kausalitet med tre eksempler fra sundhedsforskning, og hvordan man kan nærme sig kausale konklusioner.
+hard	analyse	En start-up skal vælge mellem at prioritere vækst eller profitabilitet det næste år. Hvilke faktorer bør afgøre valget?
+hard	analyse	Hvad er de vigtigste forskelle mellem den danske og den svenske coronastrategi i 2020, og hvad kan man lære af dem?
+hard	analyse	Diskuter om sociale medier bør have aldersgrænser, og hvordan de i givet fald kan håndhæves uden at krænke privatlivet.
+hard	skrivning	Skriv en overbevisende ansøgning til en stilling som dataanalytiker i en kommune. Ansøgeren har en kandidatgrad i statistik og 2 års erfaring fra et konsulenthus.
+hard	skrivning	Skriv en novelle på ca. 300 ord om en ældre mand, der lærer at bruge en smartphone for at tale med sit barnebarn. Den skal have en pointe uden at være sentimental.
+hard	skrivning	Skriv en tale på 2 minutter til en kollegas afsked efter 25 år i firmaet. Den skal være varm og have humor.
+hard	skrivning	Skriv en pressemeddelelse om, at en dansk virksomhed lancerer en genbrugsordning for elektronik. Inkluder citat fra direktøren.
+hard	skrivning	Skriv et svar til en vred kunde, hvis pakke er forsinket for tredje gang. Svaret skal tage ansvar, forklare og tilbyde kompensation uden at love for meget.
+hard	skrivning	Skriv et debatindlæg på 250 ord for, at alle folkeskoler skal undervise i programmering fra 4. klasse.
+hard	skrivning	Omskriv denne tekst til et letlæst sprog for borgere med læsevanskeligheder: Ansøgning om boligstøtte skal indgives digitalt via selvbetjeningsløsningen, medmindre ansøgeren er fritaget for digital post.
+hard	skrivning	Skriv en projektbeskrivelse for et pilotprojekt, hvor en kommune afprøver en chatbot til borgerhenvendelser. Medtag formål, succeskriterier og risici.
+hard	skrivning	Skriv et digt om havet i stil med en dansk salme, med rim og fast metrum.
+hard	skrivning	Skriv en nyhedsartikel på 200 ord om en fiktiv kommune, der har halveret sin madspild i skolekøkkener.
+hard	matematik	Bevis at kvadratroden af 2 er irrational.
+hard	matematik	Løs ligningssystemet: 2x + 3y - z = 5, x - y + 2z = 3, 3x + y + z = 10. Vis trinene.
+hard	matematik	Find den afledte af f(x) = x^2 * ln(x) / (1 + x) og forenkl.
+hard	matematik	Hvad er sandsynligheden for, at mindst to personer i en gruppe på 23 har fødselsdag samme dag? Vis beregningen.
+hard	matematik	Forklar intuitivt hvorfor summen 1 + 1/2 + 1/4 + 1/8 + ... konvergerer til 2, og hvorfor 1 + 1/2 + 1/3 + ... divergerer.
+hard	matematik	En test for en sygdom har 95 % sensitivitet og 90 % specificitet. Sygdommen findes hos 2 % af befolkningen. Hvad er sandsynligheden for, at en person med positiv test er syg?
+hard	matematik	Beregn integralet af x * e^(2x) dx og vis delvis integration.
+hard	matematik	Hvor mange måder kan 8 personer sættes om et rundt bord, hvis to bestemte personer ikke må sidde ved siden af hinanden?
+hard	matematik	Forklar hvad egenværdier og egenvektorer er, med et konkret 2x2-eksempel og en anvendelse.
+hard	matematik	En population vokser logistisk med bæreevne 10.000 og vækstrate 0,3 pr. år fra 500 individer. Hvornår når den 5.000? Vis udregningen.
+hard	jura	Hvilke regler gælder for opsigelse af en funktionær i Danmark efter 4 års ansættelse, og hvad er medarbejderens rettigheder?
+hard	jura	Må en arbejdsgiver overvåge medarbejdernes e-mails efter GDPR? Redegør for betingelserne.
+hard	jura	Forklar forskellen på et anpartsselskab og et aktieselskab i Danmark, herunder hæftelse, kapitalkrav og ledelse.
+hard	jura	Hvad skal en lejer gøre, hvis udlejer ikke vil udbedre fugtskader i lejligheden? Beskriv trin og klagemuligheder.
+hard	jura	Hvornår er en aftale indgået efter dansk aftaleret, og hvad betyder det, hvis accepten kommer for sent?
+hard	plan	Lav en 12-ugers træningsplan for en nybegynder, der vil løbe 10 km, med progression og restitution.
+hard	plan	Planlæg en migrering af en monolitisk webapplikation til microservices. Beskriv faser, risici og hvordan man undgår nedetid.
+hard	plan	Lav en kommunikationsplan for at informere 2.000 medarbejdere om en omorganisering, inkl. tidslinje og kanaler.
+hard	plan	Design en undersøgelse, der kan måle om et nyt læseprogram i 2. klasse virker. Overvej kontrolgruppe, målinger og bias.
+hard	plan	Lav en budgetplan for en familie med to børn og en samlet nettoindkomst på 52.000 kr. om måneden, der vil spare 5.000 kr. op hver måned.
+hard	forklaring	Forklar hvordan transformer-modeller som GPT fungerer, inkl. attention, for en person med gymnasiematematik.
+hard	forklaring	Forklar hvordan en vaccine med mRNA virker i kroppen, trin for trin, og hvorfor den ikke ændrer vores DNA.
+hard	forklaring	Forklar hvorfor inflation steg kraftigt i 2022, og hvilke værktøjer centralbanker har til at bremse den, med fordele og ulemper.
+hard	forklaring	Hvordan fungerer offentlig-nøgle-kryptografi, og hvorfor kan man ikke regne den private nøgle ud fra den offentlige?
+hard	forklaring	Forklar drivhuseffekten og hvorfor CO2 bidrager mere end ilt og kvælstof, selvom de udgør langt mere af atmosfæren.
+hard	forklaring	Forklar forskellen på klassisk og operant betingning med eksempler fra børneopdragelse.
+hard	forklaring	Hvordan virker et elnet med meget vindkraft, og hvordan holder man balancen, når det ikke blæser?
+hard	forklaring	Forklar Bayes' sætning med et eksempel fra spamfiltrering, og hvorfor den naive antagelse ofte virker alligevel.
+hard	forklaring	Forklar hvordan renters rente og inflation tilsammen påvirker en pensionsopsparing over 30 år, med et regneeksempel.
+hard	forklaring	Forklar hvordan Git håndterer merge-konflikter, og hvornår man bør bruge rebase frem for merge.
+hard	ræsonnement	Fire personer skal over en bro om natten med én lommelygte. Højst to ad gangen, og de bruger 1, 2, 5 og 10 minutter. Hvad er den korteste samlede tid? Forklar strategien.
+hard	ræsonnement	En butik sælger æbler i poser med 6 og 9 stk. Hvad er det største antal æbler, man ikke kan købe præcist? Begrund svaret.
+hard	kode	Forklar hvordan garbage collection fungerer i Python (referencetælling og cyklisk GC), og giv et eksempel på kode, der skaber en cyklus.
+hard	kode	Skriv en Python-generator, der læser en 10 GB CSV-fil og beregner gennemsnit pr. kategori uden at løbe tør for hukommelse.
+hard	analyse	Et hospital vil bruge AI til at prioritere patienter i akutmodtagelsen. Hvilke krav bør stilles til validering, ansvar og gennemsigtighed før brug?
+hard	analyse	Hvordan påvirker stigende renter boligmarkedet, bankerne og husholdningernes forbrug i Danmark? Beskriv sammenhængene.
+hard	skrivning	Skriv et høringssvar fra en lokal idrætsforening, der er imod at kommunen lukker den lokale sportshal. Det skal være sagligt og konkret.
+hard	matematik	Vis at summen af de første n ulige tal er n^2, både med induktion og med en visuel forklaring.

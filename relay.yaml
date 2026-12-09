@@ -26,6 +26,17 @@ cache:
   embedding_model: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
   # embedding_cache_dir: ./models   # where fastembed downloads the model (~0.2 GB)
 
+# model: auto -> easy requests to `easy`, hard ones to `hard` (README, fase 5).
+smart_routing:
+  alias: auto
+  easy: fast
+  hard: smart
+  classifier: local          # local (trained, free, ~0.1 s on CPU) or llm (asks llm_alias)
+  llm_alias: fast
+  local_model_path: relay/routing/easy_hard.json
+  hard_threshold: 0.5
+  on_error: hard             # if the classifier fails, pay for quality
+
 # Overridden by DATABASE_URL / REDIS_URL (docker compose sets them).
 database_url: sqlite+aiosqlite:///./relay.db
 redis_url: redis://localhost:6379/0

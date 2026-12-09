@@ -80,6 +80,23 @@ class Pipeline:
         )
         return cost
 
+    def record_side_call(self, ticket: Ticket, model: str, target: Target, usage: dict | None,
+                         latency_ms: float) -> None:
+        """Book a call the gateway made on the request's behalf (the smart
+        router's classifier): priced, added to the budget, logged."""
+        p = ticket.principal
+        prompt = int((usage or {}).get("prompt_tokens") or 0)
+        completion = int((usage or {}).get("completion_tokens") or 0)
+        cost = self.pricing.cost_dkk(target.provider, target.model, prompt, completion)
+
+        async def book():
+            await self.budgets.add(p, cost)
+            self.calllog.record(team_id=p.team_id, key_id=p.key_id, model=model, provider=target.provider,
+                                upstream_model=target.model, prompt_tokens=prompt, completion_tokens=completion,
+                                cost_dkk=cost, latency_ms=latency_ms, cache_hit=False, stream=False, attempts=1,
+                                status="ok")
+        self.background(book())
+
     def finish_later(self, *args, **kwargs) -> None:
         """For streams: book the call without blocking (or being cancelled
         with) the response generator."""

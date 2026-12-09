@@ -71,6 +71,20 @@ class CacheConfig(BaseModel):
     embedding_cache_dir: str | None = None
 
 
+class SmartRoutingConfig(BaseModel):
+    """The `auto` alias: classify each request easy/hard, then send it to
+    the `easy` or `hard` alias."""
+
+    alias: str = "auto"
+    easy: str = "fast"
+    hard: str = "smart"
+    classifier: Literal["llm", "local"] = "local"
+    llm_alias: str = "fast"            # the cheap model that judges (classifier: llm)
+    local_model_path: str = "relay/routing/easy_hard.json"   # trained by evals/routing/train_classifier.py
+    hard_threshold: float = 0.5        # local: P(hard) at or above this goes to `hard`
+    on_error: Literal["easy", "hard"] = "hard"   # if the classifier fails
+
+
 class Price(BaseModel):
     input_usd_per_mtok: float
     output_usd_per_mtok: float
@@ -83,6 +97,7 @@ class Settings(BaseModel):
     reliability: ReliabilityConfig = Field(default_factory=ReliabilityConfig)
     auth: AuthConfig = Field(default_factory=AuthConfig)
     cache: CacheConfig = Field(default_factory=CacheConfig)
+    smart_routing: SmartRoutingConfig | None = None
     # Overridden by the DATABASE_URL / REDIS_URL environment variables.
     database_url: str = "sqlite+aiosqlite:///./relay.db"
     redis_url: str = "redis://localhost:6379/0"
@@ -108,6 +123,10 @@ class Settings(BaseModel):
         """
         if model in self.aliases:
             return list(self.aliases[model].targets)
+        if self.smart_routing and model == self.smart_routing.alias:
+            # Either side may be chosen; the router picks one per request.
+            hard = self.aliases.get(self.smart_routing.hard)
+            return list(hard.targets) if hard else []
         provider, sep, upstream = model.partition("/")
         if sep and provider in self.providers and upstream:
             return [Target(provider=provider, model=upstream)]

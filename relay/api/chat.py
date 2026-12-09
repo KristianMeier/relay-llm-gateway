@@ -56,15 +56,25 @@ async def chat_completions(request: Request):
         body = _validate(await request.json())
     except json.JSONDecodeError as exc:
         raise BadRequest("Request body must be valid JSON") from exc
-    gateway.targets(body)  # unknown model: 404 before spending rate limit
+    router = request.app.state.router
+    smart = router is not None and router.handles(body)
+    if not smart:
+        gateway.targets(body)  # unknown model: 404 before spending rate limit
     ticket = await pipeline.admit(principal, body)
     t0 = time.perf_counter()
+    extra = {}
+    if smart:
+        body, decision = await router.route(body)
+        extra = decision.headers()
+        if decision.target is not None:
+            pipeline.record_side_call(ticket, f"{router.config.alias}:classifier", decision.target,
+                                      decision.usage, decision.latency_ms)
 
     cache = request.app.state.cache
     cache_control = request.headers.get("cache-control", "").lower()
     hit = await cache.lookup(principal.team_id, body, cache_control)
     if hit is not None:
-        return await _cached_response(pipeline, ticket, body, hit, t0)
+        return await _cached_response(pipeline, ticket, body, hit, t0, extra)
 
     if not body.get("stream"):
         try:
@@ -76,7 +86,7 @@ async def chat_completions(request: Request):
         await pipeline.finish(ticket, body, target=target, usage=result.get("usage"), latency_ms=_ms(t0),
                               attempts=len(attempts))
         pipeline.background(cache.store(principal.team_id, body, result, cache_control))
-        return JSONResponse(result, headers={**_headers(target, attempts, ticket), "x-relay-cache": "miss"})
+        return JSONResponse(result, headers={**_headers(target, attempts, ticket), "x-relay-cache": "miss", **extra})
 
     # Always ask upstream for usage (for pricing and limits); pass the usage
     # chunk on only if the client asked for it.
@@ -123,18 +133,18 @@ async def chat_completions(request: Request):
         events(),
         media_type="text/event-stream",
         headers={"cache-control": "no-cache", "x-relay-cache": "miss",
-                 **_headers(opened.target, opened.attempts, ticket)},
+                 **_headers(opened.target, opened.attempts, ticket), **extra},
     )
 
 
-async def _cached_response(pipeline, ticket, body, hit, t0):
+async def _cached_response(pipeline, ticket, body, hit, t0, extra):
     completion = as_fresh_completion(hit.completion)
     target = Target(provider="cache", model=completion.get("model") or "")
     await pipeline.finish(ticket, body, target=target, usage=None, latency_ms=_ms(t0), attempts=0,
                           cache_hit=True)
     headers = {"x-relay-provider": "cache", "x-relay-model": target.model, "x-relay-attempts": "0",
                "x-relay-cache": hit.kind, "x-relay-cache-score": f"{hit.score:.4f}",
-               **ticket.budget.headers()}
+               **ticket.budget.headers(), **extra}
     if not body.get("stream"):
         return JSONResponse(completion, headers=headers)
     chunks = completion_to_chunks(completion, include_usage(body))

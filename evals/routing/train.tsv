@@ -1,0 +1,161 @@
+label	category	prompt
+easy	fakta	Hvad er hovedstaden i Finland?
+easy	fakta	Hvor mange kontinenter er der?
+easy	fakta	Hvem skrev Hamlet?
+easy	fakta	Hvad er det højeste punkt i Danmark?
+easy	fakta	Hvilket år landede mennesker første gang på månen?
+easy	fakta	Hvad er symbolet for guld i det periodiske system?
+easy	fakta	Hvor mange spillere er der på et fodboldhold på banen?
+easy	fakta	Hvad hedder Norges nationaldag?
+easy	fakta	Hvilken farve får man ved at blande blå og gul?
+easy	fakta	Hvor mange tænder har et voksent menneske normalt?
+easy	fakta	Hvad er hovedstaden i Canada?
+easy	fakta	Hvem komponerede Den lille Havfrue-balletten?
+easy	fakta	Hvilket dyr er Danmarks nationalfugl?
+easy	fakta	Hvor mange timer er der i en uge?
+easy	fakta	Hvad hedder den længste flod i verden?
+easy	oversættelse	Oversæt til engelsk: Hvor meget koster billetten?
+easy	oversættelse	Hvad hedder 'hund' på fransk?
+easy	oversættelse	Oversæt til dansk: See you tomorrow.
+easy	oversættelse	Oversæt til tysk: Hvor ligger toilettet?
+easy	oversættelse	Hvad betyder 'gracias'?
+easy	oversættelse	Oversæt til engelsk: Jeg er syg i dag og bliver hjemme.
+easy	oversættelse	Hvad er det engelske ord for 'sundhed'?
+easy	oversættelse	Oversæt til svensk: Tak for maden.
+easy	omskrivning	Ret stavefejl: Vi ses imorgen ved kontored.
+easy	omskrivning	Gør denne sætning kortere: Jeg vil bare lige høre, om du eventuelt har tid til et møde.
+easy	omskrivning	Skriv i nutid: Hun løb hjem og lavede kaffe.
+easy	omskrivning	Gør denne besked venligere: Du har glemt at svare.
+easy	omskrivning	Ret tegnsætningen: hej Ole hvordan går det
+easy	omskrivning	Skriv sætningen uden fremmedord: Vi skal implementere en ny strategi.
+easy	omskrivning	Sæt stort begyndelsesbogstav de rigtige steder: i går var jeg i aarhus med peter.
+easy	klassifikation	Er denne sætning positiv eller negativ: Jeg elsker den nye café.
+easy	klassifikation	Hvilket sprog er dette: Hoe gaat het met je?
+easy	klassifikation	Er en hval en fisk?
+easy	klassifikation	Er 91 et primtal?
+easy	klassifikation	Er dette en klage: Jeres app crasher hver gang jeg åbner den.
+easy	klassifikation	Hvilken kategori hører 'agurk' til: frugt, grøntsag eller kød?
+easy	klassifikation	Er 'løbe' et udsagnsord eller et navneord?
+easy	regning	Hvad er 9 gange 13?
+easy	regning	Hvad er 20 procent af 450?
+easy	regning	Hvor mange minutter er 3,5 timer?
+easy	regning	Hvad er 1000 minus 387?
+easy	regning	Hvad er halvdelen af 3/4?
+easy	regning	Hvad er 5 i tredje potens?
+easy	regning	Hvor mange gram er 2,3 kilo?
+easy	hverdag	Hvordan laver man en kop te?
+easy	hverdag	Giv mig tre idéer til en regnvejrsdag med børn.
+easy	hverdag	Hvor længe skal kartofler koge?
+easy	hverdag	Skriv en kort tak-sms til min nabo for at passe katten.
+easy	hverdag	Hvad skal man have med til en strandtur?
+easy	hverdag	Foreslå en god film til en fredag aften.
+easy	hverdag	Hvordan rengør man en ovn med natron?
+easy	definition	Hvad betyder 'bæredygtig'?
+easy	definition	Hvad er en sonet?
+easy	definition	Hvad er inflation kort fortalt?
+easy	definition	Hvad betyder forkortelsen RAM?
+easy	definition	Hvad er et antonym for 'varm'?
+easy	definition	Hvad er en podcast?
+easy	definition	Hvad betyder 'status quo'?
+easy	format	Sorter alfabetisk: Odense, Aalborg, Esbjerg, Aarhus.
+easy	format	Skriv 1. januar 2028 som DD/MM/ÅÅÅÅ.
+easy	format	Lav en punktliste med årets måneder.
+easy	format	Skriv tallet 42 med romertal.
+easy	format	Lav en JSON-ordbog med navn og alder for Ole, 34.
+easy	format	Konverter 'HEJ MED DIG' til små bogstaver.
+easy	kode	Hvordan laver man en liste i Python?
+easy	kode	Hvad gør print() i Python?
+easy	kode	Hvordan sletter man en fil i Linux?
+easy	kode	Hvad er en variabel?
+easy	kode	Hvordan tilføjer man et element til en liste i Python?
+easy	kode	Hvad står CSS for?
+easy	kode	Hvordan laver man et git commit?
+easy	hilsen	Hej, er du der?
+easy	hilsen	Mange tak, det var en stor hjælp.
+easy	hilsen	Godaften!
+easy	resume	Opsummer i én sætning: Butikken holder lukket i uge 29 og 30 på grund af ferie og åbner igen mandag i uge 31.
+easy	resume	Giv en overskrift til: Politiet efterlyser vidner til et indbrud i en villa i Hellerup natten til søndag.
+easy	resume	Udtræk navnet fra teksten: Kontakt venligst Jens Holm for yderligere information.
+easy	resume	Hvad er hovedpointen: Husk at medbringe madpakke og regntøj til skovturen på fredag.
+easy	fakta	Hvor ligger Kronborg?
+easy	fakta	Hvad er den mest talte sprog i verden?
+hard	ræsonnement	To tog kører mod hinanden fra byer 300 km fra hinanden med 80 og 70 km/t. En fugl flyver 120 km/t frem og tilbage mellem dem, til de mødes. Hvor langt flyver fuglen?
+hard	ræsonnement	En far er 4 gange så gammel som sin søn. Om 20 år er han dobbelt så gammel. Hvor gamle er de nu? Vis ræsonnementet.
+hard	ræsonnement	Der er 3 kasser mærket æbler, appelsiner og blandet, men alle mærker er forkerte. Du må tage én frugt fra én kasse. Hvordan finder du ud af indholdet af alle kasser?
+hard	ræsonnement	Et ur viser 3:15. Hvad er vinklen mellem timeviseren og minutviseren? Forklar hvorfor den ikke er 0.
+hard	ræsonnement	Hvis du folder et stykke papir på 0,1 mm på midten 42 gange, hvor tykt bliver det? Forklar eksponentiel vækst med eksemplet.
+hard	ræsonnement	I et rum er der 100 lamper, alle slukket. Person nummer k vender kontakten på alle lamper, hvis nummer er deleligt med k, for k = 1 til 100. Hvilke lamper er tændt til sidst og hvorfor?
+hard	ræsonnement	Et firma har 3 kandidater til 2 stillinger og 4 bedømmere, der rangerer kandidaterne forskelligt. Forklar hvordan forskellige afstemningsmetoder kan give forskellige vindere.
+hard	ræsonnement	En ejendom stiger 5 % om året i værdi, men har 2 % årlige omkostninger af værdien. Hvor lang tid tager det at fordoble nettoformuen? Forklar.
+hard	kode	Skriv en Python-funktion, der finder alle permutationer af en streng uden itertools, og forklar kompleksiteten.
+hard	kode	Forklar forskellen på REST og GraphQL, og hvornår man bør vælge hvad, med fokus på caching og versionering.
+hard	kode	Find fejlen og forklar: for i in range(len(liste)): if liste[i] == 0: liste.remove(liste[i])
+hard	kode	Skriv en SQL-forespørgsel, der finder medarbejdere, der tjener mere end gennemsnittet i deres afdeling. Tabel: medarbejdere(id, navn, afdeling, løn).
+hard	kode	Design et system til at forkorte URL'er, der kan klare 10.000 forespørgsler i sekundet. Beskriv datamodel, ID-generering og caching.
+hard	kode	Forklar event loop i JavaScript, inkl. microtasks og macrotasks, med et eksempel hvor rækkefølgen overrasker.
+hard	kode	Implementer binær søgning rekursivt og iterativt i Python, og forklar hvorfor midtpunktet beregnes som lo + (hi - lo) // 2.
+hard	kode	Hvordan sikrer man en webapplikation mod SQL-injection og XSS? Giv konkrete eksempler på sårbar og sikker kode.
+hard	kode	Skriv en Python-dekoratør, der genforsøger en funktion med eksponentiel backoff ved bestemte undtagelser, og forklar designvalgene.
+hard	kode	Forklar hvordan et hash-map håndterer kollisioner, og hvad der sker med ydelsen, når load factor stiger.
+hard	analyse	Hvad er fordele og ulemper ved hjemmearbejde for både medarbejdere og virksomheder? Giv en nuanceret vurdering.
+hard	analyse	Sammenlign elbil og benzinbil for en familie, der kører 20.000 km om året, med fokus på totaløkonomi og klima over 8 år.
+hard	analyse	En app har mange downloads, men brugerne forsvinder efter en uge. Opstil hypoteser og forslag til eksperimenter.
+hard	analyse	Diskuter de samfundsmæssige konsekvenser af en aldrende befolkning i Danmark, og hvilke politiske løsninger der findes.
+hard	analyse	Vurder fordele og risici ved at en kommune bruger algoritmer til at opspore socialt bedrageri.
+hard	analyse	Hvordan bør en lille virksomhed prioritere mellem at investere i markedsføring og produktudvikling? Opstil en beslutningsmodel.
+hard	analyse	Forklar hvorfor boligpriser i storbyer stiger hurtigere end i landområder, og hvilke konsekvenser det har.
+hard	analyse	Sammenlign fordele og ulemper ved atomkraft og havvind som en del af Danmarks energimiks.
+hard	skrivning	Skriv en motiveret ansøgning til en stilling som pædagog i en integreret institution. Ansøgeren har 5 års erfaring og interesse for natur.
+hard	skrivning	Skriv en kort historie på ca. 250 ord om en robot, der lærer at være ensom. Slutningen skal overraske.
+hard	skrivning	Skriv en bryllupstale fra brudens bror. Den skal være personlig, morsom og rørende på samme tid.
+hard	skrivning	Skriv et nyhedsbrev til forældre om en ny politik for mobiltelefoner i skolen, der forklarer begrundelser og svarer på forventede indvendinger.
+hard	skrivning	Skriv et svar til en kunde, der kræver fuld refusion for en ydelse, de har brugt det meste af. Vær fair, tydelig og venlig.
+hard	skrivning	Skriv et læserbrev på 200 ord imod at nedlægge en lokal busrute.
+hard	skrivning	Omskriv denne juridiske tekst til almindeligt dansk: Lejer hæfter for skader forvoldt ved uforsvarlig adfærd af personer, som lejer har givet adgang til det lejede.
+hard	skrivning	Skriv en fondsansøgning til et projekt, der skal lære ældre borgere at bruge digitale tjenester. Medtag formål, målgruppe, aktiviteter og budgetoverslag.
+hard	matematik	Bevis at der er uendeligt mange primtal.
+hard	matematik	Løs andengradsligningen 3x^2 - 7x + 2 = 0 og forklar diskriminantens betydning.
+hard	matematik	Find den afledte af f(x) = sin(x^2) * e^x, og forklar kædereglen undervejs.
+hard	matematik	Hvad er sandsynligheden for at få mindst én sekser på fire kast med en terning? Vis to måder at regne det på.
+hard	matematik	Forklar centrale grænseværdisætning med et konkret eksempel, og hvorfor den er vigtig i statistik.
+hard	matematik	Beregn den forventede værdi og variansen for antallet af plat i 10 møntkast, og forklar formlerne.
+hard	matematik	Hvor mange forskellige pinkoder på 4 cifre har ingen gentagne cifre? Og hvor mange har mindst ét gentaget ciffer?
+hard	matematik	Forklar hvad en matrix-invers er, og beregn den inverse af [[2, 1], [5, 3]].
+hard	jura	Hvad gælder for ferie og feriepenge, når man skifter job midt i ferieåret i Danmark?
+hard	jura	Hvornår må en virksomhed opbevare kunders persondata, og hvor længe? Redegør efter GDPR.
+hard	jura	Forklar reglerne for fortrydelsesret ved køb på nettet i Danmark, herunder undtagelser.
+hard	jura	Hvad er forskellen på særeje og fælleseje ved skilsmisse i Danmark?
+hard	jura	Kan en udlejer opsige en lejer for at bruge lejligheden selv? Redegør for betingelserne.
+hard	plan	Lav en 8-ugers studieplan til en eksamen i statistik med emner, øvelser og repetition.
+hard	plan	Planlæg indførelsen af et nyt IT-system i en organisation med 500 ansatte, inkl. uddannelse og risikostyring.
+hard	plan	Lav en plan for at reducere energiforbruget i et parcelhus med 30 %, med prioriterede tiltag og omtrentlige omkostninger.
+hard	plan	Design et A/B-test-setup til at teste en ny checkout-side, inkl. stikprøvestørrelse, metrikker og faldgruber.
+hard	plan	Lav en plan for at starte en lille webshop fra bunden over 6 måneder.
+hard	forklaring	Forklar hvordan neurale netværk lærer gennem backpropagation, for en person uden matematikbaggrund.
+hard	forklaring	Forklar hvordan immunforsvaret skelner mellem kroppens egne celler og fremmede, og hvad der sker ved autoimmune sygdomme.
+hard	forklaring	Forklar hvordan renten fastsættes af Nationalbanken, og hvorfor den følger ECB.
+hard	forklaring	Hvordan fungerer HTTPS, fra browseren slår domænet op til siden vises?
+hard	forklaring	Forklar hvorfor havniveauet stiger, og hvilke faktorer der bidrager mest.
+hard	forklaring	Forklar forskellen på kortsigtet og langsigtet hukommelse, og hvordan søvn påvirker indlæring.
+hard	forklaring	Forklar hvordan en blockchain opnår konsensus uden en central myndighed, og hvad 51 %-angreb betyder.
+hard	forklaring	Forklar hvordan docker-containere adskiller sig fra virtuelle maskiner, teknisk og i praksis.
+hard	forklaring	Forklar hvordan skattesystemet i Danmark er progressivt, med et regneeksempel for to indkomster.
+hard	forklaring	Forklar hvorfor man ikke kan rejse hurtigere end lyset ifølge relativitetsteorien, uden formler.
+hard	ræsonnement	Du skal vælge mellem 1 million kroner nu eller 100.000 kroner om året i 12 år. Hvad afhænger valget af? Regn på det.
+hard	ræsonnement	I Monty Hall-problemet: hvorfor er det en fordel at skifte dør? Forklar så en skeptiker forstår det.
+hard	analyse	Hvilke forhold bør en kommune overveje, før den lukker en landsbyskole? Opstil argumenter fra flere perspektiver.
+hard	kode	Forklar forskellen på optimistisk og pessimistisk låsning i databaser med eksempler på, hvornår hver passer bedst.
+hard	matematik	Vis hvorfor 0,999... = 1 på to forskellige måder.
+hard	kode	Skriv en funktion i Python, der parser et simpelt aritmetisk udtryk med +, -, *, / og parenteser uden at bruge eval, og forklar grammatikken.
+hard	kode	Hvordan vil du designe en database til et bibliotek med udlån, reservationer og bøder? Giv tabeller og forklar normaliseringen.
+hard	kode	Forklar hvordan man skriver idempotente API-endpoints, og hvorfor det er vigtigt ved betalinger.
+hard	analyse	Hvilke faktorer forklarer forskellen i karaktergennemsnit mellem skoler, og hvorfor er rangeringer af skoler misvisende?
+hard	analyse	Hvad er konsekvenserne for detailhandlen, hvis kontanter afskaffes i Danmark? Overvej forskellige grupper.
+hard	skrivning	Skriv en undskyldning fra en virksomhed efter et datalæk, der er ærlig, konkret om konsekvenser og fortæller hvad kunderne skal gøre.
+hard	skrivning	Skriv et oplæg på 300 ord til en workshop om psykisk arbejdsmiljø, der engagerer deltagerne fra start.
+hard	matematik	Hvor mange måder kan man gå fra nederste venstre til øverste højre hjørne i et 5x5-gitter, hvis man kun må gå op eller til højre? Forklar.
+hard	matematik	Forklar forskellen på median og gennemsnit med et eksempel, hvor de giver meget forskellige billeder af indkomster.
+hard	ræsonnement	Et hold på 6 personer skal fordeles i 3 par. Hvor mange forskellige parringer findes der? Forklar tællemetoden.
+hard	plan	Lav en plan for onboarding af nye udviklere i et team på 10, så de kan levere kode i produktion inden for 2 uger.
+hard	forklaring	Forklar hvordan en heat pump kan levere mere varme, end den bruger strøm, uden at bryde termodynamikkens love.
+hard	jura	Hvornår hæfter en direktør personligt for et selskabs gæld i Danmark? Forklar med eksempler.

@@ -12,10 +12,25 @@
 | 2 | Pålidelighed: retries, fallback, circuit breaker, fejlsimulator | ✅ |
 | 3 | Nøgler, budgetter og rate limits | ✅ (kun testet mod SQLite/fakeredis, se nedenfor) |
 | 4 | Eksakt og semantisk cache, `/v1/embeddings` | ✅ |
-| 5 | Smart routing | – |
+| 5 | Smart routing: alias `auto`, LLM- og lokal klassifikator | 🟡 kode og tests klar, eval mod rigtige modeller ikke kørt |
 | 6 | Guardrails | – |
 | 7 | Observability og admin-UI | – |
 | 8 | Load test og kaos-test | – |
+
+## Resultater
+
+Alle tal herunder er målt. Det, der ikke er målt endnu, står som "ikke målt" og er ikke udfyldt med eksempeltal.
+
+| Måling | Resultat | Kilde |
+|---|---|---|
+| Failover under belastning (8 klienter, 20 s, primær udbyder nede og derefter hængende) | **1.637 forespørgsler, 0 fejl hos klienterne** | [docs/failover-demo.md](docs/failover-demo.md) |
+| Breaker åbner efter nedbrud | 0,1 s | samme |
+| Budgetstop (team med 4 kr./md.) | advarsel ved 81 %, stop ved 100 %, 127 afvist | [docs/usage-report.md](docs/usage-report.md) |
+| Semantisk cache, valgt tærskel 0,97 (dansk testsæt, test-halvdel) | 8 % af omformuleringer fanget, 0 forkerte hits | [docs/semantic-cache-eval.md](docs/semantic-cache-eval.md) |
+| Lokal let/svær-klassifikator mod håndmærker (200 forespørgsler, ikke brugt til træning) | 94,5 % enighed, 99 % af de svære fanget | `relay/routing/easy_hard.json` |
+| Smart routing: besparelse og kvalitetstab vs. altid stor model | ikke målt (kræver ~2–7 USD i API-kald, se fase 5) | – |
+| Overhead (p50/p99), kapacitet, kaos-fejlrate | ikke målt (fase 8) | – |
+| Guardrails precision/recall | ikke målt (fase 6) | – |
 
 ## Arkitektur
 
@@ -168,6 +183,17 @@ Alle forkerte hits kom fra de svære negativer. Ingen af de urelaterede spørgsm
 
 `POST /v1/embeddings` går gennem samme kæde som chat (auth, rate limit, budget, retry/fallback, kald-log). Udbydere uden embeddings, som Anthropic, springes over i et alias. Aliaset `embed` bruger den lokale model gratis. OpenAI-kompatible udbydere og Ollama (`/api/embed`) kan også bruges. Den officielle klient beder om base64 som standard, og både `float` og `base64` virker.
 
+## Smart routing (fase 5)
+
+`model: "auto"` klassificerer forespørgslen som let eller svær. Lette forespørgsler går til `fast` (Haiku 5.5), svære til `smart` (Sonnet 5.5). Svaret har headeren `x-relay-route`, f.eks. `easy:local`. Der er to klassifikatorer (`smart_routing.classifier` i `relay.yaml`):
+
+- **`llm`:** Haiku svarer EASY eller HARD. Kaldet koster lidt og bliver pristalt, trukket fra teamets budget og logget som `auto:classifier`.
+- **`local`** (standard): logistisk regression på den lokale sætnings-embedding plus nogle få tekst-træk. Den er trænet på 160 håndmærkede danske forespørgsler (`evals/routing/train.tsv`, `uv run python evals/routing/train_classifier.py`), er gratis og tager ~0,1 s på CPU.
+
+Hvis klassifikatoren fejler, går forespørgslen til `on_error` (standard `hard`: hellere betale end give et dårligt svar).
+
+**Evaluering** (`evals/routing/run.py`): 200 blandede danske forespørgsler (120 lette, 80 svære). Begge modeller svarer på alle 200. Opus 5.5 dømmer den lille models svar mod den stores i tilfældig rækkefølge. Strategierne "altid stor", "altid lille", "auto (LLM)", "auto (lokal)" og "håndmærker" sammenlignes på kvalitet, pris og latenstid med bootstrap-konfidensintervaller. Scriptet er kørt helt igennem mod en mocket Anthropic. **Kørslen mod de rigtige modeller er ikke lavet endnu**, så der er ingen tal her. Overslaget med talte input-tokens er 2,28 USD forventet og højst 6,82 USD (`evals/routing/results/estimate.md`).
+
 ## Quickstart
 
 ```bash
@@ -206,6 +232,7 @@ Testene kalder aldrig rigtige udbydere. Upstream-værter er `*.test`-navne, som 
 - **Docker Desktop starter ikke** på udviklingsmaskinen (backend stopper før den er klar). Fase 3 er derfor kun kørt mod SQLite og fakeredis indtil videre. SQL'en er skrevet portabelt (SQLAlchemy), men er ikke kørt mod Postgres endnu.
 - **Demoens første sekund** har p50 på ~500 ms. Det er opstart (første forbindelser og import), ikke fallback.
 - **Den første semantiske tærskel (0,95) var gættet.** Målingen viste, at den giver forkerte hits på svære negativer ("hårdkogt" vs. "blødkogt" æg: 0,966), så den blev hævet til 0,97. Det kostede de fleste hits.
+- **Den lokale klassifikators træningsdata og eval-data er skrevet af samme forfatter** i samme stil. 94,5 % enighed med håndmærkerne er derfor nok optimistisk for rigtig trafik, og håndmærker er ikke det samme som "den lille model svarer godt nok". Det sidste er det, den betalte evaluering skal måle.
 - **`anthropic`-SDK'et bruges ikke:** version 1.x bygger på `httpx2`, som `respx` ikke kan mocke. Opgaven kræver `httpx` og `respx`, så Anthropic-adapteren taler rå HTTP. Det giver også fuld kontrol over oversættelsen af stream-events.
 
 ## Kendte begrænsninger

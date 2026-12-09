@@ -15,6 +15,8 @@ def _entry(model_id: str, owned_by: str) -> dict:
 async def list_models(request: Request):
     settings = request.app.state.gateway.settings
     data = [_entry(alias, "relay") for alias in settings.aliases]
+    if settings.smart_routing:
+        data.append(_entry(settings.smart_routing.alias, "relay"))
     for name, cfg in settings.providers.items():
         data += [_entry(f"{name}/{m}", name) for m in cfg.models]
     return {"object": "list", "data": data}
