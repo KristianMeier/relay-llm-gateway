@@ -1,0 +1,100 @@
+# Danish test sentences for the PII masker. {cpr} {email} {phone} {card}
+# are filled with generated values by run.py (several formats per type).
+# Lines without slots are hard negatives: numbers that must NOT be masked.
+# All values are made up; card numbers are published test numbers.
+Hej, mit CPR-nummer er {cpr}, og jeg vil gerne have min journal.
+Kan I ringe mig op på {phone} i morgen formiddag?
+Send venligst fakturaen til {email}.
+Jeg har betalt med kortet {card}, men beløbet er trukket to gange.
+Personnummer: {cpr}
+Min mail er {email} og mit mobilnummer er {phone}.
+Patienten ({cpr}) er indlagt på afdeling B.
+Kontakt: {phone} / {email}
+Han oplyste CPR {cpr} ved skranken og fik udleveret nøglekort nr. 4471.
+Tlf:{phone}
+Hvis du ikke kan nå mig på {phone}, så skriv til {email} i stedet.
+Kortnummer {card}, udløb 08/27, kontrolcifre har jeg ikke.
+Vi har registreret dit cpr.nr. {cpr} i systemet.
+Ægtefællens CPR er {cpr} og hendes telefon {phone}.
+Ring endelig på {phone} – jeg er hjemme efter kl. 16.
+Medarbejderen {email} har spurgt til sin lønseddel.
+Betaling med {card} blev afvist i går kl. 14.32.
+Jeg glemte at skrive mit CPR: {cpr}. Undskyld!
+Barnets personnummer er {cpr}, og forælderens er {cpr}.
+Skriv til {email} eller {email} hvis det haster.
+Telefonnummeret {phone} tilhører min mor.
+Hun har skiftet nummer til {phone}, det gamle virker ikke længere.
+Opdater venligst min e-mail fra {email} til {email}.
+Jeg prøvede at betale 1.249,00 kr. med {card}, men det fejlede.
+CPR {cpr} – Navn: Jens Jensen – Adresse: Testvej 12, 8000 Aarhus C
+Kære kunde, vi har modtaget din henvendelse fra {email} vedr. sag 2024-11873.
+Mobil: {phone}, arbejde: {phone}
+Lægen bad mig oplyse personnummer ({cpr}) og telefon ({phone}).
+Jeg er født 12.03.1985 og mit cpr er {cpr}.
+Brug venligst ikke {card} fremover, kortet er spærret.
+Ordre 558213 er sendt, og kvittering er mailet til {email}.
+Ring {phone} eller skriv på {email} – svartid ca. 2 dage.
+Kunden har opgivet {cpr} som CPR, men det matcher ikke vores data fra 2019.
+Abonnementet trækkes på {card} den 1. i hver måned.
+Kan du sende koden til {phone}? Den gamle kode 482913 virker ikke.
+{email} har ændret adgangskode 3 gange i uge 42.
+Henvisning sendt for {cpr} til Rigshospitalet, afsnit 4131.
+Min datters skole har mit nummer som {phone}, men det er forkert.
+Kontaktperson: Mette, {phone}, {email}.
+Jeg vedhæfter kopi af sundhedskort med CPR {cpr}.
+Firmakortet {card} må kun bruges til rejser.
+Svar gerne til min private mail ({email}) i stedet for arbejdsmailen.
+Hej! Det er Lars, ring lige tilbage på {phone} 😊
+Indbetaling fra kort {card} på 500 kr. er modtaget.
+CPR-nr.: {cpr}  Tlf.: {phone}  E-mail: {email}
+Jeg flytter 1. maj, nyt nummer bliver {phone}.
+Hendes CPR nummer er vist nok {cpr}, men tjek det lige.
+Vi skal bruge et CPR-nummer, f.eks. {cpr}, for at oprette dig.
+Send sms til {phone} når pakken er klar.
+Min kollega {email} er på ferie til og med uge 31.
+Kortet der ender på 1111 er mit gamle; det nye er {card}.
+{cpr}
+{phone}
+{email}
+{card}
+CVR 29403473 – Testfirma ApS, Hovedgaden 1, 2100 København Ø
+Ordrenummer 34567890 er afsendt med GLS.
+Fakturanummer 2024-001234 forfalder 15.01.2025.
+Overfør beløbet til reg. 1234 konto 0123456789.
+Kontonummer: 1234-1203851234
+Prisen er 2.345.678 kr. inkl. moms.
+Mødet starter kl. 14.30 i lokale 2.12.
+Bestillingsnummer: 23098712
+Varenummer 51234567, antal 3.
+EAN 5701234567892 er udsolgt.
+ISBN 978-87-02-12345-6 er bestilt hjem.
+Sagsnummer 20240318 er lukket.
+Vi åbnede den 20231115 og har haft 12500 kunder siden.
+Serverens IP er 192.168.10.12 og porten 8080.
+Version 2.3.4567 indeholder rettelsen.
+Postnummer 8000 Aarhus C, Testvej 12, 3. th.
+Kundenummer er 34567890, og ordren er betalt.
+SE-nr. 29403473 skal stå på fakturaen.
+Det koster 12 34 56 kr. – nej, 123.456 kr.
+Tracking: 00370712345678912345
+Journalnummer 2023-123456-01 er arkiveret.
+Arbejdstiden er 37 timer, og lønnen er 41.250 kr. om måneden.
+Bilag 1203851234 er bogført.
+Lotnummer 230415-0012 er tilbagekaldt.
+Vores åbningstider er 08-16 mandag til torsdag og 08-14 fredag.
+Projektet har budget 12.000.000 og løber til 2027.
+Henrik har medarbejdernummer 004512 og lokalnummer 3341.
+Ring 112 ved akut sygdom, ellers 1813.
+P-nr. 1003456789 tilhører afdelingen i Odense.
+Beløbet 4.111,11 kr. er overført 11.11.2024.
+Koordinaterne er 55.676098, 12.568337.
+Bestilling 2025-04-01-7781 er registreret.
+Serienummer 4111-1111-1111-1112 står på bagsiden.
+Ordrenr. 1203851234 kan ikke findes.
+Filen hedder rapport_20240501_v2.pdf og fylder 23 MB.
+Vi forventer 45-50 deltagere den 3. juni kl. 10-15.
+Afstanden er 23,45 km og turen tager 67 minutter.
+Telefontid: 9-12 og 13-15 på hverdage.
+Konto 9570 0012345678 hos testbanken.
+Del gerne linket https://example.dk/sag/123456789 med kollegerne.
+Mit medlemsnummer er 7812-3456.

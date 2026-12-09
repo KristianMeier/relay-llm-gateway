@@ -13,6 +13,7 @@ from relay.cache.service import as_fresh_completion, assemble, completion_to_chu
 from relay.config import Target
 from relay.errors import BadRequest, RelayError
 from relay.providers.base import include_usage
+from relay.routing.smart_router import task_text
 from relay.sse import SSE_DONE, sse_data
 
 log = logging.getLogger("relay.chat")
@@ -56,11 +57,19 @@ async def chat_completions(request: Request):
         body = _validate(await request.json())
     except json.JSONDecodeError as exc:
         raise BadRequest("Request body must be valid JSON") from exc
+    # Mask personal data first: the router, the cache, the provider and the
+    # call log only ever see the masked request.
+    guard = request.app.state.guardrails
+    session = None
+    if guard is not None:
+        body, session = guard.mask_request(body)
     router = request.app.state.router
     smart = router is not None and router.handles(body)
     if not smart:
         gateway.targets(body)  # unknown model: 404 before spending rate limit
     ticket = await pipeline.admit(principal, body)
+    if session is not None and guard.config.log_masked_prompt:
+        ticket.prompt_masked = task_text(body)[:500]
     t0 = time.perf_counter()
     extra = {}
     if smart:
@@ -74,7 +83,7 @@ async def chat_completions(request: Request):
     cache_control = request.headers.get("cache-control", "").lower()
     hit = await cache.lookup(principal.team_id, body, cache_control)
     if hit is not None:
-        return await _cached_response(pipeline, ticket, body, hit, t0, extra)
+        return await _cached_response(pipeline, ticket, body, hit, t0, extra, session)
 
     if not body.get("stream"):
         try:
@@ -83,9 +92,14 @@ async def chat_completions(request: Request):
             await pipeline.finish(ticket, body, target=None, usage=None, latency_ms=_ms(t0),
                                   attempts=len(getattr(exc, "attempts", [])) or 1, error=exc.message)
             raise
+        to_cache = result
+        if session is not None:
+            to_cache, result = session.process_completion(result)
+            extra = {**extra, **session.headers()}
         await pipeline.finish(ticket, body, target=target, usage=result.get("usage"), latency_ms=_ms(t0),
-                              attempts=len(attempts))
-        pipeline.background(cache.store(principal.team_id, body, result, cache_control))
+                              attempts=len(attempts), guardrail=_fired(session))
+        if to_cache is not None:
+            pipeline.background(cache.store(principal.team_id, body, to_cache, cache_control))
         return JSONResponse(result, headers={**_headers(target, attempts, ticket), "x-relay-cache": "miss", **extra})
 
     # Always ask upstream for usage (for pricing and limits); pass the usage
@@ -99,21 +113,25 @@ async def chat_completions(request: Request):
                               attempts=len(getattr(exc, "attempts", [])) or 1, error=exc.message)
         raise
 
+    async def upstream():
+        for c in opened.head:
+            yield c
+        async for c in opened.rest:
+            yield c
+
+    filt = session.stream_filter() if session is not None else None
+
     async def events():
         usage, error, seen = None, None, []
         try:
-            for c in opened.head:
+            async for c in upstream():
                 seen.append(c)
                 if c.get("usage"):
                     usage = c["usage"]
-                if want_usage or c.get("choices"):
-                    yield sse_data(c)
-            async for c in opened.rest:
-                seen.append(c)
-                if c.get("usage"):
-                    usage = c["usage"]
-                if want_usage or c.get("choices"):
-                    yield sse_data(c)
+                out = [c] if filt is None else _filter_chunk(c, filt, guard.config.block_message)
+                for o in out:
+                    if want_usage or o.get("choices"):
+                        yield sse_data(o)
         except RelayError as exc:
             # Headers are already sent: report the failure in-band, the way
             # OpenAI does, and end the stream without [DONE].
@@ -123,9 +141,9 @@ async def chat_completions(request: Request):
             return
         finally:
             pipeline.finish_later(ticket, body, target=opened.target, usage=usage, latency_ms=_ms(t0),
-                                  attempts=len(opened.attempts), error=error)
+                                  attempts=len(opened.attempts), error=error, guardrail=_fired(session))
         completed = assemble(seen)
-        if completed is not None:
+        if completed is not None and (filt is None or not (filt.blocked or filt.changed)):
             pipeline.background(cache.store(principal.team_id, body, completed, cache_control))
         yield SSE_DONE
 
@@ -133,15 +151,47 @@ async def chat_completions(request: Request):
         events(),
         media_type="text/event-stream",
         headers={"cache-control": "no-cache", "x-relay-cache": "miss",
-                 **_headers(opened.target, opened.attempts, ticket), **extra},
+                 **_headers(opened.target, opened.attempts, ticket), **extra,
+                 **(session.headers() if session is not None else {})},
     )
 
 
-async def _cached_response(pipeline, ticket, body, hit, t0, extra):
+def _fired(session) -> str | None:
+    return ",".join(session.fired)[:100] if session is not None and session.fired else None
+
+
+def _filter_chunk(c: dict, filt, block_message: str) -> list[dict]:
+    """Run one stream chunk through the guardrails. After a block, content
+    is dropped, but the stream is still read to the end for its usage."""
+    choices = c.get("choices") or []
+    if not choices:
+        return [c]
+    if filt.blocked:
+        return []
+    choice = choices[0]
+    delta = choice.get("delta") or {}
+    text = delta.get("content")
+    out = filt.feed(text) if isinstance(text, str) else ""
+    if choice.get("finish_reason") and not filt.blocked:
+        out += filt.flush()
+    if filt.blocked:
+        stop = {"index": 0, "delta": {"content": "\n\n" + block_message}, "finish_reason": "content_filter",
+                "logprobs": None}
+        return [{**c, "choices": [stop]}]
+    if isinstance(text, str) or out:
+        choice = {**choice, "delta": {**delta, "content": out}}
+        return [{**c, "choices": [choice, *choices[1:]]}]
+    return [c]
+
+
+async def _cached_response(pipeline, ticket, body, hit, t0, extra, session=None):
     completion = as_fresh_completion(hit.completion)
+    if session is not None:
+        _, completion = session.process_completion(completion)
+        extra = {**extra, **session.headers()}
     target = Target(provider="cache", model=completion.get("model") or "")
     await pipeline.finish(ticket, body, target=target, usage=None, latency_ms=_ms(t0), attempts=0,
-                          cache_hit=True)
+                          cache_hit=True, guardrail=_fired(session))
     headers = {"x-relay-provider": "cache", "x-relay-model": target.model, "x-relay-attempts": "0",
                "x-relay-cache": hit.kind, "x-relay-cache-score": f"{hit.score:.4f}",
                **ticket.budget.headers(), **extra}

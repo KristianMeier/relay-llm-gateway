@@ -13,7 +13,7 @@
 | 3 | Nøgler, budgetter og rate limits | ✅ (kun testet mod SQLite/fakeredis, se nedenfor) |
 | 4 | Eksakt og semantisk cache, `/v1/embeddings` | ✅ |
 | 5 | Smart routing: alias `auto`, LLM- og lokal klassifikator | 🟡 kode og tests klar, eval mod rigtige modeller ikke kørt |
-| 6 | Guardrails | – |
+| 6 | Guardrails: maskering af CPR, e-mail, telefon og kort, gendannelse, output-politik | ✅ |
 | 7 | Observability og admin-UI | – |
 | 8 | Load test og kaos-test | – |
 
@@ -30,17 +30,20 @@ Alle tal herunder er målt. Det, der ikke er målt endnu, står som "ikke målt"
 | Lokal let/svær-klassifikator mod håndmærker (200 forespørgsler, ikke brugt til træning) | 94,5 % enighed, 99 % af de svære fanget | `relay/routing/easy_hard.json` |
 | Smart routing: besparelse og kvalitetstab vs. altid stor model | ikke målt (kræver ~2–7 USD i API-kald, se fase 5) | – |
 | Overhead (p50/p99), kapacitet, kaos-fejlrate | ikke målt (fase 8) | – |
-| Guardrails precision/recall | ikke målt (fase 6) | – |
+| Guardrails: maskering på danske sætninger (test-halvdel, 99 værdier, 102 sætninger) | **præcision 99,0 %, recall 100 %**; 1 falsk fund (et medlemsnummer) | [docs/guardrails-eval.md](docs/guardrails-eval.md) |
+| Guardrails: ekstra tid pr. forespørgsel (1.000 tegn ind og ud, CPU) | p50 2,1 ms, p99 4,4 ms; stream: ~0,07 ms pr. chunk | målt lokalt, se fase 6 |
 
 ## Arkitektur
 
 ```mermaid
 flowchart LR
     C[Klient<br/>OpenAI SDK] -->|/v1/chat/completions| AUTH[Auth<br/>API-nøgle → team]
-    AUTH --> RL[Rate limit<br/>token buckets i Redis]
+    AUTH --> GR[Guardrails ind<br/>maskér CPR, e-mail, tlf., kort]
+    GR --> RL[Rate limit<br/>token buckets i Redis]
     RL --> BUD[Budget-tjek<br/>kr./måned]
     BUD --> CA{Cache<br/>eksakt + semantisk}
-    CA -->|hit| C
+    CA -->|hit| GO[Guardrails ud<br/>output-regler + gendan]
+    GO --> C
     CA -.-> RE[(Redis)]
     CA -->|miss| GW[Gateway<br/>alias → targets]
     GW -.-> LOG[(Postgres<br/>kald-log)]
@@ -53,7 +56,10 @@ flowchart LR
     A --> AU[(Anthropic)]
     O --> OU[(OpenAI, Groq, vLLM …)]
     L --> LU[(Ollama)]
+    R -->|svar| GO
 ```
+
+Alt efter "Guardrails ind" ser kun den maskerede forespørgsel: router, cache, udbyder og kald-log.
 
 Alle adaptere taler OpenAI-formatet ind mod gatewayen. `chat()` returnerer et `chat.completion`, og `stream()` giver `chat.completion.chunk`-objekter. Hver adapter oversætter til og fra sin udbyders API.
 
@@ -194,6 +200,49 @@ Hvis klassifikatoren fejler, går forespørgslen til `on_error` (standard `hard`
 
 **Evaluering** (`evals/routing/run.py`): 200 blandede danske forespørgsler (120 lette, 80 svære). Begge modeller svarer på alle 200. Opus 5.5 dømmer den lille models svar mod den stores i tilfældig rækkefølge. Strategierne "altid stor", "altid lille", "auto (LLM)", "auto (lokal)" og "håndmærker" sammenlignes på kvalitet, pris og latenstid med bootstrap-konfidensintervaller. Scriptet er kørt helt igennem mod en mocket Anthropic. **Kørslen mod de rigtige modeller er ikke lavet endnu**, så der er ingen tal her. Overslaget med talte input-tokens er 2,28 USD forventet og højst 6,82 USD (`evals/routing/results/estimate.md`).
 
+## Guardrails (fase 6)
+
+Før noget forlader gatewayen, bliver personoplysninger i alle beskeder (også system-, værktøjs- og tidligere assistent-beskeder) skiftet ud med pladsholdere:
+
+```
+Ind:   "Mit CPR er 120385-1234, ring på 23 45 67 89"
+Til udbyderen: "Mit CPR er [CPR_1], ring på [TELEFON_1]"
+Svar fra modellen: "Jeg har noteret [CPR_1] …"
+Til klienten:  "Jeg har noteret 120385-1234 …"   (restore: true)
+```
+
+| Type | Hvordan den findes |
+|---|---|
+| CPR | `DDMMÅÅ-XXXX`, `DDMMÅÅXXXX` eller med mellemrum. Datoen skal være gyldig (dag + 60 for erstatningspersonnumre tæller med) |
+| E-mail | almindelig adresse-regex, også med æ/ø/å og `+tag` |
+| Telefon | 8 cifre, der starter med 2–9, i de almindelige danske skrivemåder, med eller uden `+45`/`0045`/`(+45)`. Tal som `20241231` (en dato) springes over |
+| Kort | 13–19 cifre (med mellemrum eller bindestreger), der består Luhn-tjekket og starter med et kendt kortpræfiks (Visa, Mastercard, Dankort, Amex …). EAN-numre (57…) falder fra |
+
+Står der et ord som "CVR", "ordre", "faktura", "konto", "kundenummer" eller "reg." lige foran et tal, bliver det ikke maskeret. Den samme værdi får den samme pladsholder, uanset hvordan den er skrevet. Koblingen mellem pladsholder og værdi findes kun i hukommelsen under forespørgslen.
+
+**Output-politik** (`guardrails.output_rules` i `relay.yaml`) tjekker modellens egen tekst, før pladsholderne sættes tilbage. Da input er maskeret, kommer et CPR- eller kortnummer i svaret fra modellen selv. Det betragtes som en lækage. Regler har typen `pii` (udvalgte typer) eller `regex` (et mønster) og handlingen:
+
+- `block`: svaret erstattes af `block_message` med `finish_reason: "content_filter"`. I en stream stopper indholdet, og resten af streamen læses for at få forbruget med.
+- `mask`: fundet erstattes af en etiket som `[EMAIL]` (uden nummer, så den ikke gendannes).
+
+Svaret har headerne `x-relay-pii-masked` (antal maskerede værdier) og `x-relay-guardrail` (f.eks. `block:pii_leak`). Kald-loggen får den maskerede sidste brugerbesked (`prompt_masked`) og hvilken regel der slog til. Fejltekster maskeres også, før de logges. Uden guardrails logges der ingen prompt.
+
+I streams holder filteret de sidste 48 tegn tilbage, så et CPR-nummer eller en pladsholder, der er delt over to chunks, stadig ses hel. Teksten når derfor klienten lidt senere end uden guardrails.
+
+**Cache:** cachen gemmer det maskerede svar. To forespørgsler, der kun adskiller sig i personoplysninger ("send kvittering til anna@…" og "… til bo@…"), deler derfor cache-indgang, og hver klient får sine egne værdier sat ind. Redis indeholder aldrig de rigtige værdier.
+
+**Måling** (`uv run python evals/guardrails/run.py`): 55 skabeloner med pladsholdere udfyldes 3 gange hver med genererede værdier i forskellige formater. Dertil kommer 41 svære negativer: CVR, ordre-, konto-, EAN-, ISBN- og sagsnumre, datoer, beløb, IP-adresser og klokkeslæt. Skabelonerne er delt i en udviklings- og en testhalvdel. Strengt (præcis start, slut og type):
+
+| Testhalvdel | Værdier | Præcision | Recall |
+|---|---:|---:|---:|
+| CPR | 18 | 100 % | 100 % |
+| E-mail | 33 | 100 % | 100 % |
+| Telefon | 30 | 96,8 % | 100 % |
+| Kort | 18 | 100 % | 100 % |
+| **Alle** | 99 | **99,0 %** | **100 %** |
+
+Det ene falske fund er "medlemsnummer 7812-3456", som har samme form som et telefonnummer. Første kørsel gav 98,0 % præcision og 99,0 % recall. I den kørsel tog telefon-regexen et "(" med fra en parentes omkring nummeret. Den fejl er rettet, så testhalvdelen er ikke længere helt blind (se "Hvad gik galt").
+
 ## Quickstart
 
 ```bash
@@ -233,6 +282,7 @@ Testene kalder aldrig rigtige udbydere. Upstream-værter er `*.test`-navne, som 
 - **Demoens første sekund** har p50 på ~500 ms. Det er opstart (første forbindelser og import), ikke fallback.
 - **Den første semantiske tærskel (0,95) var gættet.** Målingen viste, at den giver forkerte hits på svære negativer ("hårdkogt" vs. "blødkogt" æg: 0,966), så den blev hævet til 0,97. Det kostede de fleste hits.
 - **Den lokale klassifikators træningsdata og eval-data er skrevet af samme forfatter** i samme stil. 94,5 % enighed med håndmærkerne er derfor nok optimistisk for rigtig trafik, og håndmærker er ikke det samme som "den lille model svarer godt nok". Det sidste er det, den betalte evaluering skal måle.
+- **Guardrails-testsættet er skrevet af den samme, som skrev detektorerne.** Tallene (99 % / 100 %) siger derfor mest om, at de skrivemåder, jeg kendte, virker. Rigtig tekst har andre former, f.eks. "23 45 6789", CPR uden bindestreg midt i et længere tal eller numre skrevet med ord. Den første kørsel på testhalvdelen fandt en reel fejl: `(+45 …)` fik "(" med i fundet. Fejlen blev rettet efter, at testhalvdelen var set, så det rene tal er det fra første kørsel: 98,0 % præcision og 99,0 % recall.
 - **`anthropic`-SDK'et bruges ikke:** version 1.x bygger på `httpx2`, som `respx` ikke kan mocke. Opgaven kræver `httpx` og `respx`, så Anthropic-adapteren taler rå HTTP. Det giver også fuld kontrol over oversættelsen af stream-events.
 
 ## Kendte begrænsninger
@@ -242,7 +292,11 @@ Testene kalder aldrig rigtige udbydere. Upstream-værter er `*.test`-navne, som 
 - Kald, der allerede kører, når budgettet slipper op, får lov at gøre sig færdige. Et team kan derfor overskride sit budget med prisen for de kald, der er i gang.
 - Pris på cachede input-tokens (Anthropics prompt caching) er ikke med i pristabellen. Alle prompt-tokens prissættes som almindeligt input, så prisen er en øvre grænse.
 - Semantisk cache med den lille lokale model fanger få omformuleringer (8 % ved den valgte tærskel). En større model (f.eks. `multilingual-e5-large`, 2,2 GB) er ikke målt endnu. Opslaget er brute force over højst 5.000 vektorer pr. navnerum. Ved mere end det skal der et vektorindeks til.
-- Den eksakte cache gemmer svaret som klartekst i Redis med en TTL. Når guardrails kommer i fase 6, sker maskeringen før cachen.
+- Med guardrails gemmer cachen kun maskerede svar. Uden guardrails (eller for typer, der ikke er slået til) gemmer den eksakte cache svaret som klartekst i Redis med en TTL.
+- Guardrails dækker kun de fire typer. Navne, adresser, kontonumre og helbredsoplysninger maskeres ikke. Det kræver en NER-model, og den er ikke valgt.
+- Guardrails er regelbaserede og kender ikke sammenhængen. Et 8-cifret tal uden et forklarende ord foran (f.eks. et medlemsnummer) bliver maskeret som telefonnummer.
+- I streams bliver værktøjskald-argumenter ikke gendannet eller tjekket (de gør i svar uden stream). `/v1/embeddings` maskerer ikke input. Det er kun relevant, hvis embeddings sendes til en ekstern udbyder.
+- Modellen kan omskrive en pladsholder (f.eks. `[cpr_1]` eller `CPR_1`). Så bliver den ikke gendannet, men værdien lækker heller ikke.
 - Tabellerne oprettes ved opstart (`create_all`). Der er ingen migrationer (Alembic) endnu.
 
 - Kun `n=1`. `logprobs`, `audio` og `/v1/responses` understøttes ikke.

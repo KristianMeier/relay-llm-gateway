@@ -85,6 +85,37 @@ class SmartRoutingConfig(BaseModel):
     on_error: Literal["easy", "hard"] = "hard"   # if the classifier fails
 
 
+PiiKind = Literal["cpr", "card", "phone", "email"]
+ALL_PII: list[PiiKind] = ["cpr", "card", "phone", "email"]
+
+
+class OutputRule(BaseModel):
+    """A check on the model's answer, before placeholders are restored.
+
+    type pii:   personal data in the answer. Input is masked, so anything
+                found here came from the model, not from the user.
+    type regex: any text matching `pattern`.
+    action block: the answer is replaced (finish_reason content_filter).
+    action mask:  the match is replaced by a label such as [CPR].
+    """
+
+    name: str
+    type: Literal["pii", "regex"] = "pii"
+    entities: list[PiiKind] = Field(default_factory=lambda: list(ALL_PII))
+    pattern: str | None = None
+    action: Literal["block", "mask"] = "block"
+
+
+class GuardrailsConfig(BaseModel):
+    enabled: bool = True
+    # Masked before anything leaves the gateway (provider, cache, logs).
+    entities: list[PiiKind] = Field(default_factory=lambda: list(ALL_PII))
+    restore: bool = True             # put the real values back into the answer
+    log_masked_prompt: bool = True   # keep the masked last user message in the call log
+    output_rules: list[OutputRule] = Field(default_factory=list)
+    block_message: str = "Svaret blev stoppet af relay's output-politik."
+
+
 class Price(BaseModel):
     input_usd_per_mtok: float
     output_usd_per_mtok: float
@@ -98,6 +129,7 @@ class Settings(BaseModel):
     auth: AuthConfig = Field(default_factory=AuthConfig)
     cache: CacheConfig = Field(default_factory=CacheConfig)
     smart_routing: SmartRoutingConfig | None = None
+    guardrails: GuardrailsConfig | None = None
     # Overridden by the DATABASE_URL / REDIS_URL environment variables.
     database_url: str = "sqlite+aiosqlite:///./relay.db"
     redis_url: str = "redis://localhost:6379/0"

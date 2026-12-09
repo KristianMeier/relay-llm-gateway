@@ -28,6 +28,7 @@ class Ticket:
     principal: Principal
     admission: Admission | None
     budget: BudgetStatus
+    prompt_masked: str | None = None   # set only when guardrails mask the request
 
 
 class Pipeline:
@@ -39,6 +40,9 @@ class Pipeline:
         self.budgets = budgets
         self.pricing = pricing
         self.calllog = calllog
+        # Set by the app when guardrails are on: masks personal data in
+        # error text before it is logged.
+        self.redact = lambda text: text
         self._tasks: set[asyncio.Task] = set()
 
     async def authenticate(self, request: Request) -> Principal:
@@ -56,12 +60,14 @@ class Pipeline:
             if admission is not None:  # admitted by the limiter, then stopped by the budget: refund
                 await self.limiter.settle(p.key_id, p.tpm, 0, admission.estimated_tokens)
             self.calllog.record(team_id=p.team_id, key_id=p.key_id, model=str(body.get("model")),
-                                stream=bool(body.get("stream")), status="rejected", error=exc.message[:300])
+                                stream=bool(body.get("stream")), status="rejected",
+                                error=(self.redact(exc.message) or "")[:300])
             raise
         return Ticket(p, admission, budget)
 
     async def finish(self, ticket: Ticket, body: dict, *, target: Target | None, usage: dict | None,
-                     latency_ms: float, attempts: int, error: str | None = None, cache_hit: bool = False) -> float:
+                     latency_ms: float, attempts: int, error: str | None = None, cache_hit: bool = False,
+                     guardrail: str | None = None) -> float:
         p = ticket.principal
         prompt = int((usage or {}).get("prompt_tokens") or 0)
         completion = int((usage or {}).get("completion_tokens") or 0)
@@ -76,7 +82,8 @@ class Pipeline:
             provider=target.provider if target else None, upstream_model=target.model if target else None,
             prompt_tokens=prompt, completion_tokens=completion, cost_dkk=cost, latency_ms=latency_ms,
             cache_hit=cache_hit, stream=bool(body.get("stream")), attempts=attempts,
-            status="error" if error else "ok", error=error[:300] if error else None,
+            status="error" if error else "ok", error=(self.redact(error) or "")[:300] if error else None,
+            prompt_masked=ticket.prompt_masked, guardrail=guardrail,
         )
         return cost
 

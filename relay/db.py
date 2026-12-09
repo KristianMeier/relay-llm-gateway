@@ -1,14 +1,15 @@
 """Postgres (or SQLite in tests) schema: teams, API keys and the call log.
 
-The call log never holds prompts or answers: only metadata (model, tokens,
-price, latency, cache hit, status). Masked prompts are added in phase 6.
+The call log never holds answers, and prompts only in masked form
+(`prompt_masked`, written when guardrails are on): the rest is metadata
+(model, tokens, price, latency, cache hit, status).
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, inspect, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -60,6 +61,18 @@ class Call(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(16), default="ok")  # ok | error | rejected
     error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    prompt_masked: Mapped[str | None] = mapped_column(Text, nullable=True)   # last user message, masked
+    guardrail: Mapped[str | None] = mapped_column(String(100), nullable=True)  # e.g. "block:pii_leak"
+
+
+def _add_missing_columns(conn) -> None:
+    """create_all makes new tables but doesn't add columns to old ones: add
+    nullable columns that a database from an earlier version lacks."""
+    have = {c["name"] for c in inspect(conn).get_columns(Call.__tablename__)}
+    for col in Call.__table__.columns:
+        if col.name not in have and col.nullable:
+            conn.execute(text(f"ALTER TABLE {Call.__tablename__} ADD COLUMN {col.name} "
+                              f"{col.type.compile(conn.dialect)}"))
 
 
 class Database:
@@ -70,6 +83,7 @@ class Database:
     async def init(self) -> None:
         async with self.engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            await conn.run_sync(_add_missing_columns)
 
     async def close(self) -> None:
         await self.engine.dispose()

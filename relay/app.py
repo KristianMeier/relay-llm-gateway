@@ -27,6 +27,7 @@ from relay.config import Settings
 from relay.db import Database
 from relay.errors import BadRequest, RelayError
 from relay.gateway import Gateway
+from relay.guardrails.service import Guardrails
 from relay.limits.token_bucket import TokenBucketLimiter
 from relay.observability.calllog import CallLog
 from relay.observability.cost import Pricing
@@ -84,6 +85,9 @@ def create_app(
                                  max_entries=cc.semantic_max_entries)
     cache = CacheService(settings, ExactCache(redis, cc.exact_ttl_s), semantic)
     router = _smart_router(settings, gateway, embedder)
+    guardrails = Guardrails(settings.guardrails) if settings.guardrails and settings.guardrails.enabled else None
+    if guardrails is not None:
+        pipeline.redact = guardrails.redact
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -106,6 +110,7 @@ def create_app(
     app.state.redis = redis
     app.state.cache = cache
     app.state.router = router
+    app.state.guardrails = guardrails
 
     @app.exception_handler(RelayError)
     async def relay_error(_: Request, exc: RelayError):

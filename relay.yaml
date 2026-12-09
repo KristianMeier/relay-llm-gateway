@@ -37,6 +37,18 @@ smart_routing:
   hard_threshold: 0.5
   on_error: hard             # if the classifier fails, pay for quality
 
+# Personal data (CPR, e-mail, phone, card) is masked as [CPR_1] etc. before
+# anything leaves the gateway, and put back into the answer (README, fase 6).
+guardrails:
+  enabled: true
+  entities: [cpr, card, phone, email]
+  restore: true
+  log_masked_prompt: true      # the call log keeps the masked last user message
+  output_rules:                # checked on the model's own text, before restore
+    - {name: pii_leak, type: pii, entities: [cpr, card], action: block}
+    - {name: contact_leak, type: pii, entities: [email, phone], action: mask}
+  block_message: "Svaret blev stoppet af relay's output-politik."
+
 # Overridden by DATABASE_URL / REDIS_URL (docker compose sets them).
 database_url: sqlite+aiosqlite:///./relay.db
 redis_url: redis://localhost:6379/0
