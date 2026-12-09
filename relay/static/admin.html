@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>relay · admin</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a66; --line: #e3e1dc;
+    --accent: #2f5d50; --accent-ink: #ffffff; --warn: #a15c07; --bad: #a3261f; --good: #2f6b3a;
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161614; --panel: #1f1f1d; --ink: #ecebe7; --muted: #9b9a95; --line: #33322f;
+            --accent: #7fb8a4; --accent-ink: #10201b; --warn: #e0a64b; --bad: #ef7d74; --good: #8fcf98; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--line);
+           background: var(--panel); position: sticky; top: 0; z-index: 1; }
+  header h1 { font-size: 16px; margin: 0; letter-spacing: .02em; }
+  header .muted { margin-right: auto; }
+  main { max-width: 1240px; margin: 0 auto; padding: 20px 24px 60px; display: grid; gap: 20px;
+         grid-template-columns: repeat(12, 1fr); }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px;
+            grid-column: span 12; min-width: 0; }
+  section.half { grid-column: span 6; }
+  @media (max-width: 900px) { section.half { grid-column: span 12; } }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 12px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 12px; }
+  td.num, th.num { text-align: right; }
+  .scroll { overflow-x: auto; }
+  form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 12px; }
+  label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+  input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px;
+                  background: var(--bg); color: var(--ink); min-width: 0; }
+  button { font: inherit; padding: 6px 12px; border-radius: 5px; border: 1px solid var(--accent);
+           background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+  button.ghost { background: transparent; color: var(--accent); }
+  button.danger { background: transparent; color: var(--bad); border-color: var(--bad); padding: 2px 8px; }
+  .muted { color: var(--muted); }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid; }
+  .ok { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; min-width: 80px; }
+  .bar > span { display: block; height: 100%; background: var(--accent); }
+  .bar.warn > span { background: var(--warn); } .bar.bad > span { background: var(--bad); }
+  .secret { font-family: ui-monospace, Consolas, monospace; background: var(--bg); border: 1px dashed var(--warn);
+            padding: 8px 10px; border-radius: 5px; margin-top: 10px; word-break: break-all; }
+  code, .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  .prompt { max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #login { max-width: 420px; margin: 80px auto; }
+  #error { color: var(--bad); margin: 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>relay · admin</h1>
+  <span class="muted" id="who"></span>
+  <button class="ghost" id="refresh" hidden>Opdatér</button>
+  <button class="ghost" id="logout" hidden>Log ud</button>
+</header>
+
+<section id="login" hidden>
+  <h2>Log ind</h2>
+  <p class="muted">Admin-nøglen er værdien af <code>RELAY_ADMIN_KEY</code>. Den gemmes kun i denne fane.</p>
+  <form id="login-form">
+    <label style="flex:1">Admin-nøgle <input type="password" id="admin-key" autocomplete="off" required></label>
+    <button>Log ind</button>
+  </form>
+</section>
+
+<main id="app" hidden>
+  <p id="error" style="grid-column: span 12"></p>
+
+  <section class="half">
+    <h2>Teams og budgetter</h2>
+    <div class="scroll"><table id="teams"></table></div>
+    <form id="team-form">
+      <label>Navn <input name="name" required maxlength="100"></label>
+      <label>Budget (kr./md.) <input name="budget" type="number" min="0" step="1" value="1000" required></label>
+      <button>Opret team</button>
+    </form>
+  </section>
+
+  <section class="half">
+    <h2>API-nøgler</h2>
+    <div class="scroll"><table id="keys"></table></div>
+    <form id="key-form">
+      <label>Team <select name="team" required></select></label>
+      <label>Bruger <input name="user" required maxlength="100"></label>
+      <label>RPM <input name="rpm" type="number" min="1" placeholder="standard"></label>
+      <label>TPM <input name="tpm" type="number" min="1" placeholder="standard"></label>
+      <button>Opret nøgle</button>
+    </form>
+    <div id="new-key" class="secret" hidden></div>
+  </section>
+
+  <section>
+    <h2>Forbrug denne måned <span class="muted" id="month"></span></h2>
+    <div class="scroll"><table id="usage"></table></div>
+  </section>
+
+  <section>
+    <h2>Udbydere (circuit breakers)</h2>
+    <div class="scroll"><table id="providers"></table></div>
+  </section>
+
+  <section>
+    <h2>Seneste kald</h2>
+    <p class="muted" style="margin-top:-6px">Prompten vises kun maskeret (guardrails). Svar gemmes ikke.</p>
+    <div class="scroll"><table id="calls"></table></div>
+  </section>
+</main>
+
+<script>
+const $ = (sel) => document.querySelector(sel);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const kr = (v) => Number(v || 0).toLocaleString("da-DK", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const num = (v) => Number(v || 0).toLocaleString("da-DK");
+let key = sessionStorage.getItem("relay-admin-key") || "";
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {...opts, headers: {"content-type": "application/json", authorization: `Bearer ${key}`, ...(opts.headers || {})}});
+  const body = await r.json().catch(() => ({}));
+  if (r.status === 401) { logout(); throw new Error("Forkert admin-nøgle"); }
+  if (!r.ok) throw new Error(body?.error?.message || `HTTP ${r.status}`);
+  return body;
+}
+
+function table(el, head, rows) {
+  el.innerHTML = `<thead><tr>${head.map(([h, cls]) => `<th class="${cls || ""}">${h}</th>`).join("")}</tr></thead>` +
+    `<tbody>${rows.length ? rows.join("") : `<tr><td colspan="${head.length}" class="muted">Ingen endnu</td></tr>`}</tbody>`;
+}
+
+async function load() {
+  $("#error").textContent = "";
+  try {
+    const [teams, keys, usage, health, calls] = await Promise.all([
+      api("/admin/teams"), api("/admin/keys"), api("/admin/usage"), api("/admin/health"), api("/admin/calls?limit=50")]);
+    table($("#teams"), [["Team"], ["Budget (kr./md.)", "num"], [""]], teams.map((t) =>
+      `<tr><td>${esc(t.name)}</td><td class="num"><input type="number" min="0" step="1" value="${t.monthly_budget_dkk}" data-team="${t.id}" style="width:110px;text-align:right"></td>` +
+      `<td><button class="ghost" data-save="${t.id}">Gem</button></td></tr>`));
+    $("#key-form select").innerHTML = teams.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join("");
+    table($("#keys"), [["Præfiks"], ["Team"], ["Bruger"], ["RPM", "num"], ["TPM", "num"], [""]], keys.map((k) =>
+      `<tr class="${k.revoked ? "muted" : ""}"><td class="mono">${esc(k.prefix)}…</td><td>${esc(k.team)}</td><td>${esc(k.user)}</td>` +
+      `<td class="num">${k.rpm ?? "std."}</td><td class="num">${k.tpm ?? "std."}</td>` +
+      `<td>${k.revoked ? "spærret" : `<button class="danger" data-revoke="${k.id}">Spær</button>`}</td></tr>`));
+    $("#month").textContent = usage.month;
+    table($("#usage"), [["Team"], ["Kald", "num"], ["Fejl", "num"], ["Afvist", "num"], ["Cache-hits", "num"], ["Tokens", "num"], ["Pris (kr.)", "num"], ["Budget (kr.)", "num"], ["Brugt"], ["Gns. ms", "num"]],
+      usage.teams.map((u) => {
+        const used = u.budget_used ?? 0, cls = used >= 1 ? "bad" : used >= 0.8 ? "warn" : "";
+        return `<tr><td>${esc(u.team)}</td><td class="num">${num(u.requests)}</td><td class="num">${num(u.errors)}</td><td class="num">${num(u.rejected)}</td>` +
+          `<td class="num">${num(u.cache_hits)}</td><td class="num">${num(u.prompt_tokens + u.completion_tokens)}</td><td class="num">${kr(u.cost_dkk)}</td>` +
+          `<td class="num">${kr(u.budget_dkk)}</td><td><div class="bar ${cls}" title="${Math.round(used * 100)} %"><span style="width:${Math.min(100, used * 100)}%"></span></div></td>` +
+          `<td class="num">${u.avg_latency_ms == null ? "–" : num(Math.round(u.avg_latency_ms))}</td></tr>`;
+      }));
+    const stateCls = {closed: "ok", half_open: "warn", open: "bad"};
+    table($("#providers"), [["Udbyder"], ["Tilstand"], ["Fejl i træk", "num"]], Object.entries(health.providers).map(([name, b]) =>
+      `<tr><td>${esc(name)}</td><td><span class="pill ${stateCls[b.state] || ""}">${esc(b.state)}</span></td><td class="num">${b.consecutive_failures ?? 0}</td></tr>`));
+    table($("#calls"), [["Tid"], ["Team"], ["Model"], ["Udbyder"], ["Status"], ["Tokens", "num"], ["Pris (kr.)", "num"], ["ms", "num"], ["Cache"], ["Guardrail"], ["Prompt (maskeret)"]],
+      calls.map((c) => `<tr><td class="mono">${esc(c.ts.slice(11, 19))}</td><td>${esc(c.team ?? "–")}</td><td>${esc(c.model)}</td>` +
+        `<td>${esc(c.provider ? `${c.provider}/${c.upstream_model}` : "–")}</td>` +
+        `<td class="${c.status === "ok" ? "ok" : c.status === "error" ? "bad" : "warn"}" title="${esc(c.error)}">${esc(c.status)}</td>` +
+        `<td class="num">${num(c.prompt_tokens + c.completion_tokens)}</td><td class="num">${kr(c.cost_dkk)}</td><td class="num">${num(Math.round(c.latency_ms))}</td>` +
+        `<td>${c.cache_hit ? "hit" : ""}</td><td>${esc(c.guardrail ?? "")}</td><td class="prompt" title="${esc(c.prompt_masked)}">${esc(c.prompt_masked ?? "")}</td></tr>`));
+  } catch (e) { $("#error").textContent = e.message; }
+}
+
+function show() {
+  const inside = Boolean(key);
+  $("#login").hidden = inside; $("#app").hidden = !inside;
+  $("#refresh").hidden = $("#logout").hidden = !inside;
+  $("#who").textContent = inside ? location.host : "";
+  if (inside) load();
+}
+function logout() { key = ""; sessionStorage.removeItem("relay-admin-key"); show(); }
+
+$("#login-form").onsubmit = (e) => { e.preventDefault(); key = $("#admin-key").value.trim(); sessionStorage.setItem("relay-admin-key", key); show(); };
+$("#logout").onclick = logout;
+$("#refresh").onclick = load;
+$("#team-form").onsubmit = async (e) => {
+  e.preventDefault(); const f = new FormData(e.target);
+  try { await api("/admin/teams", {method: "POST", body: JSON.stringify({name: f.get("name"), monthly_budget_dkk: Number(f.get("budget"))})}); e.target.reset(); load(); }
+  catch (err) { $("#error").textContent = err.message; }
+};
+$("#key-form").onsubmit = async (e) => {
+  e.preventDefault(); const f = new FormData(e.target);
+  const body = {user: f.get("user")};
+  if (f.get("rpm")) body.rpm = Number(f.get("rpm"));
+  if (f.get("tpm")) body.tpm = Number(f.get("tpm"));
+  try {
+    const k = await api(`/admin/teams/${f.get("team")}/keys`, {method: "POST", body: JSON.stringify(body)});
+    const box = $("#new-key"); box.hidden = false;
+    box.innerHTML = `<strong>Ny nøgle til ${esc(k.user)}</strong> – gem den nu, den vises ikke igen:<br>${esc(k.key)}`;
+    e.target.reset(); load();
+  } catch (err) { $("#error").textContent = err.message; }
+};
+document.addEventListener("click", async (e) => {
+  const save = e.target.dataset.save, revoke = e.target.dataset.revoke;
+  try {
+    if (save) {
+      const v = Number(document.querySelector(`input[data-team="${save}"]`).value);
+      await api(`/admin/teams/${save}/budget`, {method: "PUT", body: JSON.stringify({monthly_budget_dkk: v})}); load();
+    }
+    if (revoke && confirm("Spær nøglen? Den kan ikke genåbnes.")) { await api(`/admin/keys/${revoke}`, {method: "DELETE"}); load(); }
+  } catch (err) { $("#error").textContent = err.message; }
+});
+show();
+setInterval(() => { if (key && document.visibilityState === "visible") load(); }, 10000);
+</script>
+</body>
+</html>

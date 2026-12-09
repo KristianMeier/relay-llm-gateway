@@ -17,6 +17,7 @@ from relay.config import Settings, Target
 from relay.limits.token_bucket import Admission, RateLimited, TokenBucketLimiter, estimate_prompt_tokens
 from relay.observability.calllog import CallLog
 from relay.observability.cost import Pricing
+from relay.observability.metrics import Metrics
 
 log = logging.getLogger("relay.pipeline")
 
@@ -43,6 +44,7 @@ class Pipeline:
         # Set by the app when guardrails are on: masks personal data in
         # error text before it is logged.
         self.redact = lambda text: text
+        self.metrics = Metrics()   # replaced by the app with one that also reads the breakers
         self._tasks: set[asyncio.Task] = set()
 
     async def authenticate(self, request: Request) -> Principal:
@@ -62,6 +64,9 @@ class Pipeline:
             self.calllog.record(team_id=p.team_id, key_id=p.key_id, model=str(body.get("model")),
                                 stream=bool(body.get("stream")), status="rejected",
                                 error=(self.redact(exc.message) or "")[:300])
+            self.metrics.call(team=p.team_name, model=str(body.get("model")), target=None,
+                              status="rate_limited" if isinstance(exc, RateLimited) else "over_budget",
+                              cache_hit=False, stream=bool(body.get("stream")), latency_ms=None)
             raise
         return Ticket(p, admission, budget)
 
@@ -85,6 +90,9 @@ class Pipeline:
             status="error" if error else "ok", error=(self.redact(error) or "")[:300] if error else None,
             prompt_masked=ticket.prompt_masked, guardrail=guardrail,
         )
+        self.metrics.call(team=p.team_name, model=str(body.get("model")), target=target,
+                          status="error" if error else "ok", cache_hit=cache_hit, stream=bool(body.get("stream")),
+                          latency_ms=latency_ms, prompt_tokens=prompt, completion_tokens=completion, cost_dkk=cost)
         return cost
 
     def record_side_call(self, ticket: Ticket, model: str, target: Target, usage: dict | None,
@@ -95,6 +103,8 @@ class Pipeline:
         prompt = int((usage or {}).get("prompt_tokens") or 0)
         completion = int((usage or {}).get("completion_tokens") or 0)
         cost = self.pricing.cost_dkk(target.provider, target.model, prompt, completion)
+        self.metrics.side_call(team=p.team_name, model=model, provider=target.provider, prompt_tokens=prompt,
+                               completion_tokens=completion, cost_dkk=cost)
 
         async def book():
             await self.budgets.add(p, cost)

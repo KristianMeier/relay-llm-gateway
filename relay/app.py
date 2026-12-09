@@ -13,7 +13,8 @@ from redis.backoff import NoBackoff
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from relay.api import admin, chat, embeddings, models
 from relay.auth.budgets import Budgets
@@ -31,6 +32,8 @@ from relay.guardrails.service import Guardrails
 from relay.limits.token_bucket import TokenBucketLimiter
 from relay.observability.calllog import CallLog
 from relay.observability.cost import Pricing
+from relay.observability.metrics import Metrics
+from relay.observability.tracing import setup_tracing
 from relay.pipeline import Pipeline
 
 log = logging.getLogger("relay")
@@ -85,6 +88,9 @@ def create_app(
                                  max_entries=cc.semantic_max_entries)
     cache = CacheService(settings, ExactCache(redis, cc.exact_ttl_s), semantic)
     router = _smart_router(settings, gateway, embedder)
+    metrics = Metrics(gateway)
+    pipeline.metrics = metrics
+    gateway.router.observer = metrics.attempt
     guardrails = Guardrails(settings.guardrails) if settings.guardrails and settings.guardrails.enabled else None
     if guardrails is not None:
         pipeline.redact = guardrails.redact
@@ -111,6 +117,8 @@ def create_app(
     app.state.cache = cache
     app.state.router = router
     app.state.guardrails = guardrails
+    app.state.metrics = metrics
+    setup_tracing(app)
 
     @app.exception_handler(RelayError)
     async def relay_error(_: Request, exc: RelayError):
@@ -129,6 +137,10 @@ def create_app(
     @app.get("/healthz")
     async def healthz():
         return {"status": "ok"}
+
+    @app.get("/metrics", include_in_schema=False)
+    async def prometheus_metrics():
+        return Response(generate_latest(metrics.registry), media_type=CONTENT_TYPE_LATEST)
 
     app.include_router(chat.router)
     app.include_router(models.router)

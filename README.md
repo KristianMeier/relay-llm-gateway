@@ -14,7 +14,7 @@
 | 4 | Eksakt og semantisk cache, `/v1/embeddings` | ✅ |
 | 5 | Smart routing: alias `auto`, LLM- og lokal klassifikator | 🟡 kode og tests klar, eval mod rigtige modeller ikke kørt |
 | 6 | Guardrails: maskering af CPR, e-mail, telefon og kort, gendannelse, output-politik | ✅ |
-| 7 | Observability og admin-UI | – |
+| 7 | Observability og admin-UI | 🟡 metrics, traces og admin-UI klar og testet; `docker compose` og Grafana-dashboard mangler (disken på udviklingsmaskinen er fuld, se "Hvad gik galt") |
 | 8 | Load test og kaos-test | – |
 
 ## Resultater
@@ -243,6 +243,24 @@ I streams holder filteret de sidste 48 tegn tilbage, så et CPR-nummer eller en 
 
 Det ene falske fund er "medlemsnummer 7812-3456", som har samme form som et telefonnummer. Første kørsel gav 98,0 % præcision og 99,0 % recall. I den kørsel tog telefon-regexen et "(" med fra en parentes omkring nummeret. Den fejl er rettet, så testhalvdelen er ikke længere helt blind (se "Hvad gik galt").
 
+## Observability (fase 7)
+
+**Metrics** på `GET /metrics` (Prometheus-format). Labels er team, model og udbyder, aldrig prompttekst.
+
+| Metric | Indhold |
+|---|---|
+| `relay_requests_total{team,model,provider,status,cache}` | forespørgsler; `status` er `ok`, `error`, `rate_limited` eller `over_budget` |
+| `relay_request_duration_seconds` | histogram, så p50/p95/p99 kan regnes ud (`histogram_quantile`) |
+| `relay_tokens_total{type}`, `relay_cost_dkk_total{team}` | tokens og pris i kr. |
+| `relay_cache_lookups_total{result}` | `exact`, `semantic` eller `miss` |
+| `relay_circuit_breaker_state{provider}` | 0 lukket, 1 halvåben, 2 åben (læses ved scrape) |
+| `relay_upstream_attempts_total{provider,outcome}` | hvert kald til en udbyder: `ok`, `error:<type>`, `skipped:circuit_open` |
+| `relay_pii_masked_total{kind}`, `relay_guardrail_events_total{action,rule}` | guardrails |
+
+**Traces** (OpenTelemetry) slås til med `OTEL_EXPORTER_OTLP_ENDPOINT`. En forespørgsel giver ét trace: HTTP-spannet, `relay.guardrails.mask`, `relay.admit`, `relay.route`, `relay.cache.lookup`, et `relay.upstream`-span pr. forsøg (med udbyder, model og udfald) og det udgående HTTP-kald under hvert forsøg. Svaret har headeren `x-relay-trace-id`. Spans indeholder ingen prompttekst. Det er der en test for.
+
+**Admin-UI** på `/admin/ui`: opret teams og nøgler, sæt budgetter, spær nøgler, se månedens forbrug pr. team, status for circuit breakers og de seneste kald (med maskeret prompt og guardrail-hændelse). Siden kalder admin-API'et med `RELAY_ADMIN_KEY`, som kun gemmes i browserfanen.
+
 ## Quickstart
 
 ```bash
@@ -283,6 +301,7 @@ Testene kalder aldrig rigtige udbydere. Upstream-værter er `*.test`-navne, som 
 - **Den første semantiske tærskel (0,95) var gættet.** Målingen viste, at den giver forkerte hits på svære negativer ("hårdkogt" vs. "blødkogt" æg: 0,966), så den blev hævet til 0,97. Det kostede de fleste hits.
 - **Den lokale klassifikators træningsdata og eval-data er skrevet af samme forfatter** i samme stil. 94,5 % enighed med håndmærkerne er derfor nok optimistisk for rigtig trafik, og håndmærker er ikke det samme som "den lille model svarer godt nok". Det sidste er det, den betalte evaluering skal måle.
 - **Guardrails-testsættet er skrevet af den samme, som skrev detektorerne.** Tallene (99 % / 100 %) siger derfor mest om, at de skrivemåder, jeg kendte, virker. Rigtig tekst har andre former, f.eks. "23 45 6789", CPR uden bindestreg midt i et længere tal eller numre skrevet med ord. Den første kørsel på testhalvdelen fandt en reel fejl: `(+45 …)` fik "(" med i fundet. Fejlen blev rettet efter, at testhalvdelen var set, så det rene tal er det fra første kørsel: 98,0 % præcision og 99,0 % recall.
+- **Disken løb fuld under fase 7.** `C:` havde ~35 MB fri, da Docker skulle hente images til compose-stakken. Docker Desktops containerd fik I/O-fejl, og ingen images kunne hentes eller listes. Det forklarer nok også, at Docker Desktop ikke ville starte tidligere. `docker compose` og Grafana-dashboardet er derfor ikke lavet endnu.
 - **`anthropic`-SDK'et bruges ikke:** version 1.x bygger på `httpx2`, som `respx` ikke kan mocke. Opgaven kræver `httpx` og `respx`, så Anthropic-adapteren taler rå HTTP. Det giver også fuld kontrol over oversættelsen af stream-events.
 
 ## Kendte begrænsninger

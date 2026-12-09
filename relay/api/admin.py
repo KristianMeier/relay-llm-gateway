@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import os
 import secrets
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -16,6 +18,7 @@ from relay.errors import BadRequest, ModelNotFound, RelayError
 from relay.observability.calllog import model_breakdown, render_markdown, usage_report
 
 router = APIRouter(prefix="/admin")
+UI = Path(__file__).resolve().parent.parent / "static" / "admin.html"
 
 
 class AdminDisabled(RelayError):
@@ -34,6 +37,15 @@ def require_admin(request: Request) -> None:
     given = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
     if not secrets.compare_digest(given, expected):
         raise Unauthorized("Admin key required")
+
+
+@router.get("/ui", include_in_schema=False)
+async def admin_ui():
+    """The admin page itself is public; every call it makes needs the admin key."""
+    return HTMLResponse(UI.read_text(encoding="utf-8"), headers={
+        "cache-control": "no-store",
+        "content-security-policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
+    })
 
 
 @router.get("/health", dependencies=[Depends(require_admin)])
@@ -151,4 +163,5 @@ async def recent_calls(request: Request, limit: int = 50):
              "upstream_model": c.upstream_model, "prompt_tokens": c.prompt_tokens,
              "completion_tokens": c.completion_tokens, "cost_dkk": round(c.cost_dkk, 6),
              "latency_ms": round(c.latency_ms, 1), "cache_hit": c.cache_hit, "stream": c.stream,
-             "attempts": c.attempts, "status": c.status, "error": c.error} for c, team in rows]
+             "attempts": c.attempts, "status": c.status, "error": c.error, "guardrail": c.guardrail,
+             "prompt_masked": c.prompt_masked} for c, team in rows]

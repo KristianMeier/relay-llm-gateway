@@ -23,8 +23,12 @@ import random
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 
+from opentelemetry import trace
+from opentelemetry.trace import Status, StatusCode
+
 from relay.config import Target
 from relay.errors import AllTargetsFailed, ProviderError
+from relay.observability.tracing import tracer
 from relay.providers import Provider
 from relay.routing.circuit_breaker import CircuitBreaker
 
@@ -87,6 +91,16 @@ class FallbackRouter:
         self.policy = policy
         self.first_chunk_timeout_s = first_chunk_timeout_s
         self.sleep = sleep
+        self.observer: Callable[[str, str], None] | None = None   # (provider, outcome), for metrics
+
+    def _note(self, attempts: list[Attempt], a: Attempt, span=None) -> None:
+        attempts.append(a)
+        if span is not None:
+            span.set_attribute("relay.outcome", a.outcome)
+            if a.outcome != "ok":
+                span.set_status(Status(StatusCode.ERROR, a.outcome))
+        if self.observer is not None:
+            self.observer(a.provider, a.outcome)
 
     async def _run(self, targets: list[Target], call):
         """Shared retry/fallback loop. `call(provider, target)` performs one attempt."""
@@ -97,12 +111,16 @@ class FallbackRouter:
             provider = self.providers[target.provider]
             for attempt in range(1, self.policy.max_attempts + 1):
                 if not breaker.allow():
-                    attempts.append(Attempt(target.provider, target.model, "skipped:circuit_open"))
+                    self._note(attempts, Attempt(target.provider, target.model, "skipped:circuit_open"))
                     break
+                span = tracer.start_span("relay.upstream", attributes={
+                    "relay.provider": target.provider, "relay.model": target.model, "relay.attempt": attempt})
                 try:
-                    result = await call(provider, target)
+                    with trace.use_span(span, end_on_exit=False):
+                        result = await call(provider, target)
                 except ProviderError as exc:
-                    attempts.append(Attempt(target.provider, target.model, f"error:{exc.kind}"))
+                    self._note(attempts, Attempt(target.provider, target.model, f"error:{exc.kind}"), span)
+                    span.end()
                     if exc.counts_against_provider:
                         breaker.record_failure()
                     else:
@@ -116,9 +134,11 @@ class FallbackRouter:
                         continue
                     break
                 except BaseException:
+                    span.end()
                     breaker.release()
                     raise
-                attempts.append(Attempt(target.provider, target.model, "ok"))
+                self._note(attempts, Attempt(target.provider, target.model, "ok"), span)
+                span.end()
                 return result, target, attempts
         summary = "; ".join(e.message for e in errors[-3:]) or "every provider's circuit breaker is open"
         err = AllTargetsFailed(f"All providers failed: {summary}")

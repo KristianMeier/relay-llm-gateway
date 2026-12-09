@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from relay.cache.service import as_fresh_completion, assemble, completion_to_chunks
 from relay.config import Target
+from relay.observability.tracing import current_trace_id, tracer
 from relay.errors import BadRequest, RelayError
 from relay.providers.base import include_usage
 from relay.routing.smart_router import task_text
@@ -60,28 +61,40 @@ async def chat_completions(request: Request):
     # Mask personal data first: the router, the cache, the provider and the
     # call log only ever see the masked request.
     guard = request.app.state.guardrails
+    metrics = pipeline.metrics
     session = None
     if guard is not None:
-        body, session = guard.mask_request(body)
+        with tracer.start_as_current_span("relay.guardrails.mask") as span:
+            body, session = guard.mask_request(body)
+            span.set_attribute("relay.pii_masked", len(session.vault))
     router = request.app.state.router
     smart = router is not None and router.handles(body)
     if not smart:
         gateway.targets(body)  # unknown model: 404 before spending rate limit
-    ticket = await pipeline.admit(principal, body)
+    with tracer.start_as_current_span("relay.admit", attributes={"relay.team": principal.team_name}):
+        ticket = await pipeline.admit(principal, body)
     if session is not None and guard.config.log_masked_prompt:
         ticket.prompt_masked = task_text(body)[:500]
     t0 = time.perf_counter()
     extra = {}
+    trace_id = current_trace_id()
+    if trace_id:
+        extra["x-relay-trace-id"] = trace_id
     if smart:
-        body, decision = await router.route(body)
-        extra = decision.headers()
+        with tracer.start_as_current_span("relay.route") as span:
+            body, decision = await router.route(body)
+            span.set_attribute("relay.route", f"{decision.label}:{decision.source}")
+        extra = {**extra, **decision.headers()}
         if decision.target is not None:
             pipeline.record_side_call(ticket, f"{router.config.alias}:classifier", decision.target,
                                       decision.usage, decision.latency_ms)
 
     cache = request.app.state.cache
     cache_control = request.headers.get("cache-control", "").lower()
-    hit = await cache.lookup(principal.team_id, body, cache_control)
+    with tracer.start_as_current_span("relay.cache.lookup") as span:
+        hit = await cache.lookup(principal.team_id, body, cache_control)
+        span.set_attribute("relay.cache", hit.kind if hit else "miss")
+    metrics.cache.labels(hit.kind if hit else "miss").inc()
     if hit is not None:
         return await _cached_response(pipeline, ticket, body, hit, t0, extra, session)
 
@@ -94,8 +107,10 @@ async def chat_completions(request: Request):
             raise
         to_cache = result
         if session is not None:
-            to_cache, result = session.process_completion(result)
+            with tracer.start_as_current_span("relay.guardrails.output"):
+                to_cache, result = session.process_completion(result)
             extra = {**extra, **session.headers()}
+            metrics.guard(session)
         await pipeline.finish(ticket, body, target=target, usage=result.get("usage"), latency_ms=_ms(t0),
                               attempts=len(attempts), guardrail=_fired(session))
         if to_cache is not None:
@@ -142,6 +157,8 @@ async def chat_completions(request: Request):
         finally:
             pipeline.finish_later(ticket, body, target=opened.target, usage=usage, latency_ms=_ms(t0),
                                   attempts=len(opened.attempts), error=error, guardrail=_fired(session))
+            if session is not None:
+                metrics.guard(session)
         completed = assemble(seen)
         if completed is not None and (filt is None or not (filt.blocked or filt.changed)):
             pipeline.background(cache.store(principal.team_id, body, completed, cache_control))
@@ -189,6 +206,7 @@ async def _cached_response(pipeline, ticket, body, hit, t0, extra, session=None)
     if session is not None:
         _, completion = session.process_completion(completion)
         extra = {**extra, **session.headers()}
+        pipeline.metrics.guard(session)
     target = Target(provider="cache", model=completion.get("model") or "")
     await pipeline.finish(ticket, body, target=target, usage=None, latency_ms=_ms(t0), attempts=0,
                           cache_hit=True, guardrail=_fired(session))
