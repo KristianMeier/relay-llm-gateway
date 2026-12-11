@@ -1,0 +1,65 @@
+# Config for `docker compose up`: only fake providers, so the demo never
+# calls a paid API. Use relay.yaml instead (RELAY_CONFIG=relay.yaml) to put
+# real providers behind the same stack.
+default_max_tokens: 1024
+
+reliability:
+  max_attempts: 2
+  base_delay_s: 0.05
+  max_delay_s: 0.2
+  first_chunk_timeout_s: 5
+  breaker_failure_threshold: 5
+  breaker_reset_s: 15
+
+auth:
+  required: true
+  default_rpm: 60
+  default_tpm: 100000
+  budget_warn_ratio: 0.8
+
+cache:
+  exact_enabled: true
+  exact_ttl_s: 120
+
+guardrails:
+  enabled: true
+  restore: true
+  log_masked_prompt: true
+  output_rules:
+    - {name: pii_leak, type: pii, entities: [cpr, card], action: block}
+    - {name: contact_leak, type: pii, entities: [email, phone], action: mask}
+
+usd_to_dkk: 6.5
+# DEMO PRICES for the fake providers, so the cost panels have something to
+# show. Not real prices.
+prices:
+  fake/echo:        {input_usd_per_mtok: 1.0, output_usd_per_mtok: 5.0}
+  fake-backup/echo: {input_usd_per_mtok: 3.0, output_usd_per_mtok: 15.0}
+  fake-leaky/echo:  {input_usd_per_mtok: 1.0, output_usd_per_mtok: 5.0}
+
+providers:
+  fake:                    # the "primary"; the demo client switches failures on and off
+    type: fake
+    models: [echo]
+    options: {latency_ms: 60, chunk_delay_ms: 8}
+  fake-backup:             # slower, dearer fallback
+    type: fake
+    models: [echo]
+    options: {latency_ms: 180, chunk_delay_ms: 12}
+  fake-leaky:              # answers with a (made-up) CPR number: the output rule blocks it
+    type: fake
+    models: [echo]
+    options: {latency_ms: 60, reply: "Kundens CPR-nummer er 010203-4321."}
+
+aliases:
+  chat:
+    description: Demo chain, primary with fallback
+    targets:
+      - {provider: fake, model: echo}
+      - {provider: fake-backup, model: echo}
+  echo:
+    targets:
+      - {provider: fake, model: echo}
+  leak:
+    targets:
+      - {provider: fake-leaky, model: echo}

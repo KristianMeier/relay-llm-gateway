@@ -2,7 +2,9 @@
 
 `relay` er en OpenAI-kompatibel API foran Anthropic, enhver OpenAI-kompatibel udbyder og Ollama. Den gør LLM-kald pålidelige, billigere og sporbare for et team.
 
-> Grafana-screenshot kommer i fase 7.
+![Grafana-dashboardet med live-data fra demo-klienten i `docker compose`. De to røde felter under "Circuit breakers" er kaos-perioder, hvor den primære udbyder fejler. Trafikken går til backup-udbyderen, og fejlraten forbliver 0 %.](docs/grafana.png)
+
+*Grafana under `docker compose up`, med 8 minutters trafik fra demo-klienten mod de falske udbydere. Den primære udbyder fejler i to perioder (de røde felter under "Circuit breakers"). Breakeren åbner, trafikken går til backup-udbyderen, latency stiger, men fejlraten forbliver 0,00 %.*
 
 ## Status
 
@@ -10,11 +12,11 @@
 |---|---|---|
 | 1 | Proxy: `/v1/chat/completions` (med og uden streaming), `/v1/models`, tre adaptere, aliaser | ✅ |
 | 2 | Pålidelighed: retries, fallback, circuit breaker, fejlsimulator | ✅ |
-| 3 | Nøgler, budgetter og rate limits | ✅ (kun testet mod SQLite/fakeredis, se nedenfor) |
+| 3 | Nøgler, budgetter og rate limits | ✅ (testet mod SQLite/fakeredis og kørt mod Postgres/Redis i `docker compose`) |
 | 4 | Eksakt og semantisk cache, `/v1/embeddings` | ✅ |
 | 5 | Smart routing: alias `auto`, LLM- og lokal klassifikator | 🟡 kode og tests klar, eval mod rigtige modeller ikke kørt |
 | 6 | Guardrails: maskering af CPR, e-mail, telefon og kort, gendannelse, output-politik | ✅ |
-| 7 | Observability og admin-UI | 🟡 metrics, traces og admin-UI klar og testet; `docker compose` og Grafana-dashboard mangler (disken på udviklingsmaskinen er fuld, se "Hvad gik galt") |
+| 7 | Observability og admin-UI: Prometheus, Grafana, OpenTelemetry/Jaeger, `docker compose` | ✅ |
 | 8 | Load test og kaos-test | – |
 
 ## Resultater
@@ -47,6 +49,8 @@ flowchart LR
     CA -.-> RE[(Redis)]
     CA -->|miss| GW[Gateway<br/>alias → targets]
     GW -.-> LOG[(Postgres<br/>kald-log)]
+    GW -.->|/metrics| PR[(Prometheus → Grafana)]
+    GW -.->|OTLP| JG[(Jaeger<br/>traces)]
     GW --> R[Retry + fallback<br/>circuit breaker pr. udbyder]
     R --> A[Anthropic-adapter<br/>/v1/messages]
     R --> O[OpenAI-kompatibel adapter<br/>/chat/completions]
@@ -261,6 +265,25 @@ Det ene falske fund er "medlemsnummer 7812-3456", som har samme form som et tele
 
 **Admin-UI** på `/admin/ui`: opret teams og nøgler, sæt budgetter, spær nøgler, se månedens forbrug pr. team, status for circuit breakers og de seneste kald (med maskeret prompt og guardrail-hændelse). Siden kalder admin-API'et med `RELAY_ADMIN_KEY`, som kun gemmes i browserfanen.
 
+### Hele stakken med `docker compose`
+
+```bash
+docker compose up --build
+```
+
+Det starter gatewayen, Postgres, Redis, Prometheus, Grafana, Jaeger og en demo-klient (`scripts/demo_traffic.py`). Demo-klienten opretter tre teams og sender en blanding af forespørgsler. Hvert 90. sekund får den den primære falske udbyder til at fejle i 25 sekunder. Compose bruger `deploy/relay.demo.yaml`, som kun har falske udbydere, så demoen koster ingenting. Priserne i den er opdigtede, så pris-panelerne har noget at vise. Med `RELAY_CONFIG=relay.yaml` kører de rigtige udbydere bag den samme stak.
+
+| Tjeneste | Adresse |
+|---|---|
+| Gateway og admin-UI | http://localhost:8000, http://localhost:8000/admin/ui (nøgle: `RELAY_ADMIN_KEY`, standard `local-dev-admin`) |
+| Grafana (dashboardet `relay` er forsiden) | http://localhost:3000 |
+| Prometheus | http://localhost:9090 |
+| Jaeger (traces) | http://localhost:16686 |
+
+Portene er kun bundet til `127.0.0.1`. Er en port optaget, kan den flyttes med `RELAY_PORT`, `GRAFANA_PORT`, `PROMETHEUS_PORT` eller `JAEGER_PORT`, f.eks. `GRAFANA_PORT=3300 docker compose up`. Dashboardet ligger som kode i `deploy/grafana/dashboards/relay.json` og bliver provisioneret ved opstart.
+
+Det ses i demoen (målt i den kørsel, screenshottet er fra, med to kaos-perioder): 12 kald mod den primære udbyder fejlede, altså 6 pr. periode. 5 af dem åbner breakeren, og 1 er prøvekaldet, når breakeren bliver halvåben. 543 kald sprang den primære over og gik direkte til backup. Demo-klienten fik 6.434 svar med 200 og 493 med 429 og ingen fejl. De 429-svar er alle til teamet `data`, som har en lav rate limit.
+
 ## Quickstart
 
 ```bash
@@ -296,12 +319,15 @@ Testene kalder aldrig rigtige udbydere. Upstream-værter er `*.test`-navne, som 
 - **Lange stier på Windows:** projektmappen ligger så dybt, at nogle filer i `openai`-pakken kom over Windows' grænse på 260 tegn, og importen fejlede. Løsning: læg det virtuelle miljø et kortere sted med `UV_PROJECT_ENVIRONMENT`.
 - **SQLite og samtidige skrivninger:** den første kald-log skrev én transaktion pr. kald i baggrunden. Under belastning gav det "database is locked", og rækker forsvandt. Det betød, at budgettet i Postgres var lavere end i Redis. Løsning: én skriver med kø, batch-inserts og retry. Det gjorde samtidig demoen 6× hurtigere.
 - **Redis-klienten prøvede igen med backoff som standard,** så et Redis-nedbrud kostede ~5 s pr. forespørgsel. Nu er der korte timeouts og ingen retries i klienten.
-- **Docker Desktop starter ikke** på udviklingsmaskinen (backend stopper før den er klar). Fase 3 er derfor kun kørt mod SQLite og fakeredis indtil videre. SQL'en er skrevet portabelt (SQLAlchemy), men er ikke kørt mod Postgres endnu.
+- **Docker Desktop startede ikke** på udviklingsmaskinen i de første faser. Fase 3 blev derfor først testet mod SQLite og fakeredis. Fra fase 7 kører alt mod rigtig Postgres og Redis i `docker compose`.
 - **Demoens første sekund** har p50 på ~500 ms. Det er opstart (første forbindelser og import), ikke fallback.
 - **Den første semantiske tærskel (0,95) var gættet.** Målingen viste, at den giver forkerte hits på svære negativer ("hårdkogt" vs. "blødkogt" æg: 0,966), så den blev hævet til 0,97. Det kostede de fleste hits.
 - **Den lokale klassifikators træningsdata og eval-data er skrevet af samme forfatter** i samme stil. 94,5 % enighed med håndmærkerne er derfor nok optimistisk for rigtig trafik, og håndmærker er ikke det samme som "den lille model svarer godt nok". Det sidste er det, den betalte evaluering skal måle.
 - **Guardrails-testsættet er skrevet af den samme, som skrev detektorerne.** Tallene (99 % / 100 %) siger derfor mest om, at de skrivemåder, jeg kendte, virker. Rigtig tekst har andre former, f.eks. "23 45 6789", CPR uden bindestreg midt i et længere tal eller numre skrevet med ord. Den første kørsel på testhalvdelen fandt en reel fejl: `(+45 …)` fik "(" med i fundet. Fejlen blev rettet efter, at testhalvdelen var set, så det rene tal er det fra første kørsel: 98,0 % præcision og 99,0 % recall.
-- **Disken løb fuld under fase 7.** `C:` havde ~35 MB fri, da Docker skulle hente images til compose-stakken. Docker Desktops containerd fik I/O-fejl, og ingen images kunne hentes eller listes. Det forklarer nok også, at Docker Desktop ikke ville starte tidligere. `docker compose` og Grafana-dashboardet er derfor ikke lavet endnu.
+- **Disken løb fuld under fase 7.** `C:` havde ~35 MB fri, da Docker skulle hente images til compose-stakken. Docker Desktops containerd fik I/O-fejl, og ingen images kunne hentes eller listes. Det forklarer nok også, at Docker Desktop ikke ville starte tidligere. Da der var ryddet op på disken, virkede Docker igen.
+- **Port 3000 var optaget** af et andet projekts container. Portene i `docker-compose.yml` kan nu flyttes med miljøvariabler.
+- **Ét span pr. stream-chunk:** FastAPI-instrumenteringen lavede et `http send`-span for hver SSE-chunk, så et streamet svar gav hundredvis af spans i Jaeger. De spans er slået fra (`exclude_spans`).
+- **Fejlrate-panelet viste "No data"**, når der ingen fejl var, fordi serien slet ikke findes. Det er rettet med `or vector(0)`.
 - **`anthropic`-SDK'et bruges ikke:** version 1.x bygger på `httpx2`, som `respx` ikke kan mocke. Opgaven kræver `httpx` og `respx`, så Anthropic-adapteren taler rå HTTP. Det giver også fuld kontrol over oversættelsen af stream-events.
 
 ## Kendte begrænsninger
@@ -318,6 +344,8 @@ Testene kalder aldrig rigtige udbydere. Upstream-værter er `*.test`-navne, som 
 - Modellen kan omskrive en pladsholder (f.eks. `[cpr_1]` eller `CPR_1`). Så bliver den ikke gendannet, men værdien lækker heller ikke.
 - Tabellerne oprettes ved opstart (`create_all`). Der er ingen migrationer (Alembic) endnu.
 
+- `/metrics` kræver ikke login. Den viser team- og modelnavne og priser, men ingen prompts. Den skal kun kunne nås fra det interne netværk (i compose er porten kun på `127.0.0.1`).
+- `docker-compose.yml` har standardværdier til en lokal demo (`RELAY_ADMIN_KEY=local-dev-admin`, Postgres-kodeord `relay`, anonym Grafana-visning). Sæt rigtige værdier i `.env`, før stakken køres andre steder end lokalt.
 - Kun `n=1`. `logprobs`, `audio` og `/v1/responses` understøttes ikke.
 - Tvunget værktøjsvalg på Sonnet/Opus 5.5 er "best effort" (se ovenfor).
 - Ollama-adapteren understøtter ikke billed-URL'er, kun data-URL'er.

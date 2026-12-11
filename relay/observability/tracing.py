@@ -46,7 +46,9 @@ def setup_tracing(app) -> bool:
 def instrument_app(app) -> None:
     from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
-    FastAPIInstrumentor.instrument_app(app, excluded_urls="metrics,healthz,admin/ui")
+    # No span per ASGI send/receive: a stream would get one per chunk.
+    FastAPIInstrumentor.instrument_app(app, excluded_urls="metrics,healthz,admin/ui",
+                                       exclude_spans=["receive", "send"])
 
 
 def current_trace_id() -> str | None:
