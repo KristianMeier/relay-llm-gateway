@@ -1,0 +1,53 @@
+# Stack for scripts/loadtest.py: one gateway instance (one process), real
+# Postgres and Redis, and two fake HTTP providers. No real provider is
+# configured, and no key is passed in.
+name: relay-loadtest
+
+x-upstream: &upstream
+  image: relay-loadtest-app
+  command: ["uvicorn", "scripts.fake_upstream:app", "--host", "0.0.0.0", "--port", "9000",
+            "--workers", "2", "--no-access-log", "--log-level", "warning"]
+  environment: {LATENCY_MS: "200", CHUNKS: "20", CHUNK_MS: "10"}
+  init: true
+
+services:
+  relay:
+    image: relay-loadtest-app
+    build: ../..
+    command: ["uvicorn", "relay.app:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      RELAY_CONFIG: deploy/loadtest/relay.loadtest.yaml
+      DATABASE_URL: postgresql+asyncpg://relay:relay@postgres:5432/relay
+      REDIS_URL: redis://redis:6379/0
+      RELAY_ADMIN_KEY: loadtest-admin
+    ports: ["127.0.0.1:8100:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 3s
+      retries: 20
+
+  upstream-a: *upstream
+  upstream-b: *upstream
+
+  postgres:
+    image: postgres:17-alpine
+    environment: {POSTGRES_USER: relay, POSTGRES_PASSWORD: relay, POSTGRES_DB: relay}
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U relay"], interval: 2s, retries: 20}
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 2s, retries: 20}
+
+  k6:
+    image: grafana/k6:1.4.0
+    profiles: [tools]
+    user: root
+    environment: {K6_CSV_TIME_FORMAT: unix_milli, K6_NO_USAGE_REPORT: "true"}
+    volumes:
+      - ./k6.js:/k6.js:ro
+      - ./results:/results

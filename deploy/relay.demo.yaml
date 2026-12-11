@@ -36,6 +36,9 @@ prices:
   fake/echo:        {input_usd_per_mtok: 1.0, output_usd_per_mtok: 5.0}
   fake-backup/echo: {input_usd_per_mtok: 3.0, output_usd_per_mtok: 15.0}
   fake-leaky/echo:  {input_usd_per_mtok: 1.0, output_usd_per_mtok: 5.0}
+  # Absurdly high, so a budget of a few kroner is used up in a few clicks.
+  learn/echo:        {input_usd_per_mtok: 4000, output_usd_per_mtok: 8000}
+  learn-backup/echo: {input_usd_per_mtok: 8000, output_usd_per_mtok: 16000}
 
 providers:
   fake:                    # the "primary"; the demo client switches failures on and off
@@ -50,8 +53,25 @@ providers:
     type: fake
     models: [echo]
     options: {latency_ms: 60, reply: "Kundens CPR-nummer er 010203-4321."}
+  # The learning site's own pair, so the demo client's chaos doesn't
+  # interfere. Slow enough that you can watch a request travel.
+  learn:
+    type: fake
+    models: [echo]
+    timeout_s: 2
+    options: {latency_ms: 500}
+  learn-backup:
+    type: fake
+    models: [echo]
+    timeout_s: 2
+    options: {latency_ms: 900}
 
 aliases:
+  learn:
+    description: The learning site, primary with fallback
+    targets:
+      - {provider: learn, model: echo}
+      - {provider: learn-backup, model: echo}
   chat:
     description: Demo chain, primary with fallback
     targets:
@@ -63,3 +83,9 @@ aliases:
   leak:
     targets:
       - {provider: fake-leaky, model: echo}
+
+# Endpoints for the learning site (the `web` container). They need no key,
+# and only work on the two providers and the two teams named here.
+learn:
+  primary: learn
+  backup: learn-backup

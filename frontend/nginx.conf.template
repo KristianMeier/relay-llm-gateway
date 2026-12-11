@@ -1,0 +1,33 @@
+# Serves the built page and passes API calls on to the gateway. The browser
+# only ever talks to this one address, so no CORS is needed.
+server {
+    listen 8080 default_server;
+    server_name _;
+    return 403;   # unknown host name: stops DNS rebinding from other sites
+}
+
+server {
+    listen 8080;
+    server_name localhost 127.0.0.1;
+    root /usr/share/nginx/html;
+
+    # Docker's own DNS. With a variable in proxy_pass, nginx looks the
+    # gateway up again when its container is replaced.
+    resolver 127.0.0.11 valid=5s;
+    set $relay http://relay:8000;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" always;
+
+    location /v1/    { proxy_pass $relay; proxy_read_timeout 60s; }
+    location /learn/ { proxy_pass $relay; }
+
+    # Host ports of the other tools, so the links on the page are right.
+    location = /ports.json {
+        default_type application/json;
+        return 200 '{"relay":"${RELAY_PORT}","grafana":"${GRAFANA_PORT}","jaeger":"${JAEGER_PORT}"}';
+    }
+
+    location /assets/ { expires 1y; }
+    location / { try_files $uri /index.html; }
+}

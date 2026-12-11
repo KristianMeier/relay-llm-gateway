@@ -1,18 +1,32 @@
-# docker compose up  ->  gateway, Postgres, Redis, Prometheus, Grafana,
-# Jaeger and a demo client that sends traffic to the fake providers.
+# docker compose up  ->  learning site, gateway, Postgres, Redis, Prometheus,
+# Grafana, Jaeger and a demo client that sends traffic to the fake providers.
 #
+#   START HERE   http://localhost:8080   (learning site, in Danish)
 #   gateway      http://localhost:8000   (admin UI: /admin/ui)
 #   Grafana      http://localhost:3000   (dashboard "relay")
 #   Prometheus   http://localhost:9090
 #   Jaeger       http://localhost:16686  (traces)
 #
-# Ports are bound to 127.0.0.1 only; change them with RELAY_PORT,
-# GRAFANA_PORT, PROMETHEUS_PORT and JAEGER_PORT if they are taken. Keys come
+# Ports are bound to 127.0.0.1 only; change them with WEB_PORT,
+# RELAY_PORT, GRAFANA_PORT, PROMETHEUS_PORT and JAEGER_PORT if they are taken. Keys come
 # from .env (see .env.example);
 # the defaults below are for a local demo, not for a server.
 name: relay
 
 services:
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    environment:
+      RELAY_PORT: ${RELAY_PORT:-8000}
+      GRAFANA_PORT: ${GRAFANA_PORT:-3000}
+      JAEGER_PORT: ${JAEGER_PORT:-16686}
+    ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
+    depends_on:
+      relay: {condition: service_healthy}
+    restart: unless-stopped
+
   relay:
     build: .
     environment:

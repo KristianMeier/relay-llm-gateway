@@ -16,7 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
-from relay.api import admin, chat, embeddings, models
+from relay.api import admin, chat, embeddings, learn, models
 from relay.auth.budgets import Budgets
 from relay.cache.embeddings import Embedder, FastEmbedder
 from relay.cache.exact import ExactCache
@@ -41,9 +41,14 @@ log = logging.getLogger("relay")
 
 def redis_client(url: str):
     """Short timeouts and no client-side retries: if Redis is down the limiter
-    and budget checks fail over quickly instead of stalling every request."""
-    return aioredis.from_url(url, socket_timeout=0.5, socket_connect_timeout=0.5,
-                             retry=Retry(NoBackoff(), retries=0))
+    and budget checks fail over quickly instead of stalling every request.
+
+    When every connection is busy, wait briefly for a free one. The default
+    pool raises at once, which made the rate limiter fail open under load."""
+    pool = aioredis.BlockingConnectionPool.from_url(
+        url, max_connections=100, timeout=0.5, socket_timeout=0.5, socket_connect_timeout=0.5,
+        retry=Retry(NoBackoff(), retries=0))
+    return aioredis.Redis(connection_pool=pool)
 
 
 def _smart_router(settings: Settings, gateway: Gateway, embedder: Embedder | None) -> SmartRouter | None:
@@ -146,6 +151,8 @@ def create_app(
     app.include_router(models.router)
     app.include_router(embeddings.router)
     app.include_router(admin.router)
+    if settings.learn is not None:
+        app.include_router(learn.router)
     return app
 
 

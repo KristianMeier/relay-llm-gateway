@@ -254,3 +254,27 @@ async def test_admin_key_is_enforced(chain_client, monkeypatch):
     assert (await chain_client.get("/admin/health")).status_code == 401
     ok = await chain_client.get("/admin/health", headers={"authorization": "Bearer s3cret"})
     assert ok.status_code == 200
+
+
+async def test_provider_connections_are_split_over_small_pools():
+    from relay.config import ProviderConfig
+    from relay.providers import build_provider
+
+    p = build_provider("x", ProviderConfig(type="openai_compat", base_url="https://x.test/v1", max_connections=640),
+                       default_max_tokens=100)
+    pools = p.client._transport.pools
+    assert len(pools) == 32 and all(t._pool._max_connections == 20 for t in pools)
+    with respx.mock() as mock:
+        mock.post("https://x.test/v1/chat/completions").mock(return_value=httpx.Response(200, json={"choices": []}))
+        for _ in range(3):
+            await p.chat({"messages": []}, "m")
+        assert mock.calls.call_count == 3
+    await p.aclose()
+
+
+async def test_busy_redis_pool_waits_instead_of_failing_open():
+    import redis.asyncio as aioredis
+
+    from relay.app import redis_client
+
+    assert isinstance(redis_client("redis://localhost:1/0").connection_pool, aioredis.BlockingConnectionPool)

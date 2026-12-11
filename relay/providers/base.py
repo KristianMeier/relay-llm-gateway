@@ -17,6 +17,7 @@ import httpx
 
 from relay.config import ProviderConfig
 from relay.errors import BadRequest, ProviderError, client_status_for, status_is_retryable
+from relay.providers.transport import ShardedTransport
 
 
 class Provider(ABC):
@@ -35,6 +36,7 @@ class Provider(ABC):
             self._client = httpx.AsyncClient(
                 base_url=self.config.base_url or self.default_base_url,
                 timeout=httpx.Timeout(self.config.timeout_s, connect=self.config.connect_timeout_s),
+                transport=ShardedTransport(self.config.max_connections),
             )
         return self._client
 

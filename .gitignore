@@ -6,3 +6,6 @@ __pycache__/
 *.egg-info/
 loadtest/results/*.csv
 relay.db
+deploy/loadtest/results/
+frontend/node_modules/
+frontend/dist/

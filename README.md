@@ -2,6 +2,14 @@
 
 `relay` er en OpenAI-kompatibel API foran Anthropic, enhver OpenAI-kompatibel udbyder og Ollama. Den gør LLM-kald pålidelige, billigere og sporbare for et team.
 
+**Ny her? Start med læringssiden.** Den forklarer projektet fra bunden på dansk, og du kan selv slukke for en AI-tjeneste, bruge et budget op og kigge ned i databasen:
+
+```bash
+docker compose up -d --build      # åbn bagefter http://localhost:8080
+```
+
+![Læringssiden. Til højre viser et omstillingsbord den vej, den seneste besked tog gennem relay.](docs/laeringsside.jpg)
+
 ![Grafana-dashboardet med live-data fra demo-klienten i `docker compose`. De to røde felter under "Circuit breakers" er kaos-perioder, hvor den primære udbyder fejler. Trafikken går til backup-udbyderen, og fejlraten forbliver 0 %.](docs/grafana.png)
 
 *Grafana under `docker compose up`, med 8 minutters trafik fra demo-klienten mod de falske udbydere. Den primære udbyder fejler i to perioder (de røde felter under "Circuit breakers"). Breakeren åbner, trafikken går til backup-udbyderen, latency stiger, men fejlraten forbliver 0,00 %.*
@@ -17,7 +25,8 @@
 | 5 | Smart routing: alias `auto`, LLM- og lokal klassifikator | 🟡 kode og tests klar, eval mod rigtige modeller ikke kørt |
 | 6 | Guardrails: maskering af CPR, e-mail, telefon og kort, gendannelse, output-politik | ✅ |
 | 7 | Observability og admin-UI: Prometheus, Grafana, OpenTelemetry/Jaeger, `docker compose` | ✅ |
-| 8 | Load test og kaos-test | – |
+| 8 | Load test og kaos-test | 🟡 overhead og kapacitet målt, kaos-testen under load mangler en gyldig kørsel (se fase 8) |
+| – | Læringsside (React) i `docker compose` | ✅ |
 
 ## Resultater
 
@@ -31,7 +40,9 @@ Alle tal herunder er målt. Det, der ikke er målt endnu, står som "ikke målt"
 | Semantisk cache, valgt tærskel 0,97 (dansk testsæt, test-halvdel) | 8 % af omformuleringer fanget, 0 forkerte hits | [docs/semantic-cache-eval.md](docs/semantic-cache-eval.md) |
 | Lokal let/svær-klassifikator mod håndmærker (200 forespørgsler, ikke brugt til træning) | 94,5 % enighed, 99 % af de svære fanget | `relay/routing/easy_hard.json` |
 | Smart routing: besparelse og kvalitetstab vs. altid stor model | ikke målt (kræver ~2–7 USD i API-kald, se fase 5) | – |
-| Overhead (p50/p99), kapacitet, kaos-fejlrate | ikke målt (fase 8) | – |
+| Overhead ved 50 forespørgsler/s | **p50 +3,7 ms, p99 +8,1 ms**. Tid til første token i streams: p50 +4,8 ms, p99 +15,0 ms | [docs/load-test.json](docs/load-test.json), fase 8 |
+| Kapacitet, én proces på en bærbar | **100 forespørgsler/s** i alle tre runder. Enkelte runder holdt op til 200 | samme |
+| Kaos-fejlrate under load (50/s) | ikke målt gyldigt endnu (se fase 8) | – |
 | Guardrails: maskering på danske sætninger (test-halvdel, 99 værdier, 102 sætninger) | **præcision 99,0 %, recall 100 %**; 1 falsk fund (et medlemsnummer) | [docs/guardrails-eval.md](docs/guardrails-eval.md) |
 | Guardrails: ekstra tid pr. forespørgsel (1.000 tegn ind og ud, CPU) | p50 2,1 ms, p99 4,4 ms; stream: ~0,07 ms pr. chunk | målt lokalt, se fase 6 |
 
@@ -265,24 +276,60 @@ Det ene falske fund er "medlemsnummer 7812-3456", som har samme form som et tele
 
 **Admin-UI** på `/admin/ui`: opret teams og nøgler, sæt budgetter, spær nøgler, se månedens forbrug pr. team, status for circuit breakers og de seneste kald (med maskeret prompt og guardrail-hændelse). Siden kalder admin-API'et med `RELAY_ADMIN_KEY`, som kun gemmes i browserfanen.
 
+### Læringssiden
+
+Mappen `frontend/` er en React-side (TypeScript, Vite) i sin egen container, `web`. nginx sender siden til browseren og stiller `/v1` og `/learn` videre til gatewayen. Siden har otte kapitler med demoer, og alle demoer kalder den rigtige gateway. Omstillingsbordet tegner kun det, svaret fortæller: statuskoden og `x-relay-*`-headerne. Den nye header `x-relay-path` viser hvert forsøg, f.eks. `learn=error:timeout, learn-backup=ok`. Kodeuddragene bliver klippet ud af de rigtige filer, når siden bygges.
+
+Siden har ikke admin-nøglen. Den bruger nogle få endpoints uden nøgle under `/learn`, som kun findes, når config har en `learn:`-sektion (kun `deploy/relay.demo.yaml`). De kan kun røre sidens egne to teams og to falske udbydere. Et krævet header-felt og et tjek af værtsnavnet forhindrer, at andre hjemmesider i din browser kan kalde dem.
+
+Udvikling uden Docker: `cd frontend && npm ci && RELAY_URL=http://localhost:8000 npm run dev`. Test: `npm test`.
+
 ### Hele stakken med `docker compose`
 
 ```bash
 docker compose up --build
 ```
 
-Det starter gatewayen, Postgres, Redis, Prometheus, Grafana, Jaeger og en demo-klient (`scripts/demo_traffic.py`). Demo-klienten opretter tre teams og sender en blanding af forespørgsler. Hvert 90. sekund får den den primære falske udbyder til at fejle i 25 sekunder. Compose bruger `deploy/relay.demo.yaml`, som kun har falske udbydere, så demoen koster ingenting. Priserne i den er opdigtede, så pris-panelerne har noget at vise. Med `RELAY_CONFIG=relay.yaml` kører de rigtige udbydere bag den samme stak.
+Det starter læringssiden, gatewayen, Postgres, Redis, Prometheus, Grafana, Jaeger og en demo-klient (`scripts/demo_traffic.py`). Demo-klienten opretter tre teams og sender en blanding af forespørgsler. Hvert 90. sekund får den den primære falske udbyder til at fejle i 25 sekunder. Compose bruger `deploy/relay.demo.yaml`, som kun har falske udbydere, så demoen koster ingenting. Priserne i den er opdigtede, så pris-panelerne har noget at vise. Med `RELAY_CONFIG=relay.yaml` kører de rigtige udbydere bag den samme stak. Så virker læringssidens demoer ikke.
 
 | Tjeneste | Adresse |
 |---|---|
+| Læringssiden | http://localhost:8080 |
 | Gateway og admin-UI | http://localhost:8000, http://localhost:8000/admin/ui (nøgle: `RELAY_ADMIN_KEY`, standard `local-dev-admin`) |
 | Grafana (dashboardet `relay` er forsiden) | http://localhost:3000 |
 | Prometheus | http://localhost:9090 |
 | Jaeger (traces) | http://localhost:16686 |
 
-Portene er kun bundet til `127.0.0.1`. Er en port optaget, kan den flyttes med `RELAY_PORT`, `GRAFANA_PORT`, `PROMETHEUS_PORT` eller `JAEGER_PORT`, f.eks. `GRAFANA_PORT=3300 docker compose up`. Dashboardet ligger som kode i `deploy/grafana/dashboards/relay.json` og bliver provisioneret ved opstart.
+Portene er kun bundet til `127.0.0.1`. Er en port optaget, kan den flyttes med `WEB_PORT`, `RELAY_PORT`, `GRAFANA_PORT`, `PROMETHEUS_PORT` eller `JAEGER_PORT`, f.eks. `GRAFANA_PORT=3300 docker compose up`. Dashboardet ligger som kode i `deploy/grafana/dashboards/relay.json` og bliver provisioneret ved opstart.
 
 Det ses i demoen (målt i den kørsel, screenshottet er fra, med to kaos-perioder): 12 kald mod den primære udbyder fejlede, altså 6 pr. periode. 5 af dem åbner breakeren, og 1 er prøvekaldet, når breakeren bliver halvåben. 543 kald sprang den primære over og gik direkte til backup. Demo-klienten fik 6.434 svar med 200 og 493 med 429 og ingen fejl. De 429-svar er alle til teamet `data`, som har en lav rate limit.
+
+## Load test og kaos-test (fase 8)
+
+```bash
+uv run python scripts/loadtest.py up         # én gateway-proces, Postgres, Redis og to falske HTTP-udbydere
+uv run python scripts/loadtest.py overhead   # gateway mod direkte kald til udbyderen
+uv run python scripts/loadtest.py capacity   # hæv raten, til gatewayen ikke kan følge med
+uv run python scripts/loadtest.py chaos      # dræb og frys den primære udbyder under load
+uv run python scripts/loadtest.py report && uv run python scripts/loadtest.py down
+```
+
+k6 sender et fast antal nye forespørgsler pr. sekund, uanset hvor langsomt der svares. Hele pipelinen er slået til: nøgle, rate limit, budget, cache-opslag og guardrails. Tracing er slået fra. Udbyderen er falsk, svarer efter 200 ms og bliver kaldt over rigtig HTTP. Alt kører på samme bærbare (i5-1335U, Docker Desktop), også k6.
+
+**Overhead** ved 50/s i 60 s:
+
+| | Direkte p50 / p99 | Gennem relay p50 / p99 | Forskel |
+|---|---:|---:|---:|
+| Hele svaret, uden streaming | 201,0 / 202,6 ms | 204,7 / 210,7 ms | 3,7 / 8,1 ms |
+| Første token, med streaming | 200,5 / 201,8 ms | 205,3 / 216,8 ms | 4,8 / 15,0 ms |
+
+**Kapacitet.** En runde holder en rate, hvis mindst 99 % af de planlagte forespørgsler bliver færdige, ingen fejler, og p99 er under 450 ms. Kapaciteten er den højeste rate, som mindst to af tre runder holder, når alle lavere rater også gør det. Det er **100/s**.
+
+![Svartid ved stigende belastning. p50 er tæt på 200 ms op til 175 forespørgsler i sekundet. p99 svinger meget fra 125 og op.](docs/load-capacity.png)
+
+Rundernes resultater er meget forskellige over 100/s (de blege prikker): én runde holdt 200/s, en anden knækkede ved 125/s. Maskinen kørte andre ting samtidig, så 100/s er det forsigtige tal. Udbyderen selv svarede på 202 ms i p99 ved 300/s og var altså ikke flaskehalsen.
+
+**Kaos-testen** mangler en gyldig kørsel. Den kørsel, der blev færdig, gav 123 fejl ud af 4.742 forespørgsler (2,6 %), men svartiden var oppe på 2,7 s allerede *før* udbyderen blev dræbt. Tallet blander derfor nedbruddet med en overbelastet maskine og kan ikke bruges til at sige, hvor god fallback er. Scriptet venter nu på en rolig maskine og kasserer kørsler, hvor p95 før det første nedbrud er over 300 ms. Det kasserer aldrig på grund af det, der sker efter nedbruddet. Indtil da er det bedste tal den mindre test i fase 2: 0 fejl i 1.637 forespørgsler.
 
 ## Quickstart
 
@@ -330,7 +377,14 @@ Testene kalder aldrig rigtige udbydere. Upstream-værter er `*.test`-navne, som 
 - **Fejlrate-panelet viste "No data"**, når der ingen fejl var, fordi serien slet ikke findes. Det er rettet med `or vector(0)`.
 - **`anthropic`-SDK'et bruges ikke:** version 1.x bygger på `httpx2`, som `respx` ikke kan mocke. Opgaven kræver `httpx` og `respx`, så Anthropic-adapteren taler rå HTTP. Det giver også fuld kontrol over oversættelsen af stream-events.
 
+- **Gatewayen brød sammen ved 50 forespørgsler/s i den første load test** (p50 på 3,4 s og 55 fejl). `httpcore` gennemgår alle forbindelser i puljen, hver gang en forespørgsel starter eller slutter. En profil viste 38 % af CPU-tiden dér ved 150/s. Forbindelserne er nu delt på 32 små puljer (`relay/providers/transport.py`), og `sniffio` er installeret, så Python ikke leder forgæves efter den ved hvert kald. httpx' standardgrænse på 100 forbindelser er hævet til 1.000.
+- **Rate limiteren slap alt igennem, når Redis-puljen var fuld.** Klienten fejlede straks i stedet for at vente, og limiteren er lavet til at fejle åbent. Nu venter den op til 0,5 s på en ledig forbindelse.
+- **Kaos-testens tidspunkter forsvandt første gang.** Docker husker kun de seneste 256 hændelser, og sundhedstjek skubbede dem ud. Scriptet følger nu hændelserne live.
+- **Læringssiden viste 0,00 kr. for et betalt svar.** Prisen blev slået op i et ekstra kald bagefter, og et hurtigt nyt klik kunne nå at lægge en nyere række øverst.
+
 ## Kendte begrænsninger
+
+- Under overbelastning bliver rate limit og budgettæller stadig sprunget over en gang imellem, fordi Redis ikke når at svare. I kapacitetstesten, som også kørte langt over kapaciteten, skete det for rate limit ca. 200 gange ud af ca. 100.000. Det er et bevidst valg (hellere åben end nede), men så er grænsen ikke vandtæt.
 
 - Circuit breakers og fejlsimulatorens tilstand lever i hukommelsen i én proces. Med flere instanser har hver instans sine egne breakers.
 - En stream, der fejler efter, at indhold er sendt, kan ikke reddes (se ovenfor).

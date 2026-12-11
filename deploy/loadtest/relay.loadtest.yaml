@@ -1,0 +1,35 @@
+# Gateway config for the load and chaos tests: the full pipeline is on (keys,
+# rate limits, budgets, cache lookup, guardrails), and both providers are the
+# fake HTTP server in scripts/fake_upstream.py.
+default_max_tokens: 1024
+
+reliability:
+  max_attempts: 2
+  base_delay_s: 0.2
+  max_delay_s: 2.0
+  first_chunk_timeout_s: 3
+  breaker_failure_threshold: 5
+  breaker_reset_s: 5
+
+auth: {required: true}
+
+cache: {exact_enabled: true, exact_ttl_s: 60}
+
+guardrails:
+  enabled: true
+  output_rules:
+    - {name: pii_leak, type: pii, entities: [cpr, card], action: block}
+    - {name: contact_leak, type: pii, entities: [email, phone], action: mask}
+
+prices:
+  fake: {input_usd_per_mtok: 1.0, output_usd_per_mtok: 5.0}   # made-up price
+
+providers:
+  primary: {type: openai_compat, base_url: "http://upstream-a:9000/v1", timeout_s: 3, connect_timeout_s: 1}
+  backup:  {type: openai_compat, base_url: "http://upstream-b:9000/v1", timeout_s: 3, connect_timeout_s: 1}
+
+aliases:
+  chat:
+    targets:
+      - {provider: primary, model: fake}
+      - {provider: backup, model: fake}

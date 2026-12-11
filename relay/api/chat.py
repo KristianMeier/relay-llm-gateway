@@ -41,6 +41,8 @@ def _headers(target, attempts, ticket) -> dict:
         "x-relay-provider": target.provider,
         "x-relay-model": target.model,
         "x-relay-attempts": str(len(attempts)),
+        # e.g. "fake=error:connection, fake=error:connection, fake-backup=ok"
+        "x-relay-path": ", ".join(f"{a.provider}={a.outcome}" for a in attempts),
         **ticket.budget.headers(),
     }
 

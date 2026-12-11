@@ -21,6 +21,9 @@ class ProviderConfig(BaseModel):
     api_key_env: str | None = None
     timeout_s: float = 60.0
     connect_timeout_s: float = 5.0
+    # Concurrent connections to this provider. httpx defaults to 100, which
+    # caps throughput at 100 / latency (50 requests/s for 2 s answers).
+    max_connections: int = 1000
     # Models this provider serves, listed by /v1/models as "<provider>/<model>".
     models: list[str] = Field(default_factory=list)
     # Adapter-specific settings (e.g. the fake provider's behaviour).
@@ -116,6 +119,19 @@ class GuardrailsConfig(BaseModel):
     block_message: str = "Svaret blev stoppet af relay's output-politik."
 
 
+class LearnConfig(BaseModel):
+    """The learning site (frontend/). Its endpoints need no key, so turn it
+    on only in a local demo with fake providers."""
+
+    primary: str
+    backup: str
+    team: str = "Læringssiden"
+    team_budget_dkk: float = 10_000
+    budget_team: str = "Læringssiden, lille budget"
+    small_budget_dkk: float = 5
+    small_rpm: int = 5
+
+
 class Price(BaseModel):
     input_usd_per_mtok: float
     output_usd_per_mtok: float
@@ -130,6 +146,7 @@ class Settings(BaseModel):
     cache: CacheConfig = Field(default_factory=CacheConfig)
     smart_routing: SmartRoutingConfig | None = None
     guardrails: GuardrailsConfig | None = None
+    learn: LearnConfig | None = None
     # Overridden by the DATABASE_URL / REDIS_URL environment variables.
     database_url: str = "sqlite+aiosqlite:///./relay.db"
     redis_url: str = "redis://localhost:6379/0"

@@ -10,3 +10,7 @@ models/
 evals/
 tests/
 docs/
+!docs/load-test.json
+frontend/node_modules/
+frontend/dist/
+deploy/loadtest/results/
