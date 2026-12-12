@@ -16,6 +16,8 @@ Du skal kun bruge Docker. Databasen er en fil i projektet, `data/relay.db`, så 
 
 *Grafana med 8 minutters trafik fra demo-klienten mod de falske udbydere. Den primære udbyder fejler i to perioder (de røde felter under "Circuit breakers"). Breakeren åbner, trafikken går til backup-udbyderen, latency stiger, men fejlraten forbliver 0,00 %.*
 
+Fortsætter du på projektet, så læs [HANDOVER.md](HANDOVER.md): hvor vi er, og hvad de næste trin er.
+
 ## Status
 
 | Fase | Indhold | Status |
