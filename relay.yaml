@@ -1,6 +1,8 @@
 # relay configuration. Secrets never go here: api_key_env names an
 # environment variable (set it in .env, see .env.example).
-default_max_tokens: 4096
+# Thinking counts against this too. At 4096, 23 of 400 answers in the routing
+# eval were cut off, 4 of them before the first word.
+default_max_tokens: 16384
 
 reliability:
   max_attempts: 2              # calls per target incl. the first (retries only on retryable errors)
@@ -49,8 +51,10 @@ guardrails:
     - {name: contact_leak, type: pii, entities: [email, phone], action: mask}
   block_message: "Svaret blev stoppet af relay's output-politik."
 
-# Overridden by DATABASE_URL / REDIS_URL (docker compose sets them).
-database_url: sqlite+aiosqlite:///./relay.db
+# Overridden by DATABASE_URL / REDIS_URL. This config talks to real models, so
+# its database can hold real prompts (masked). privat.db is not in git;
+# data/relay.db, which the fake-provider demo uses, is.
+database_url: sqlite+aiosqlite:///./data/privat.db
 redis_url: redis://localhost:6379/0
 
 # USD per million tokens (list prices), converted to DKK for budgets.
@@ -59,10 +63,33 @@ prices:
   claude-opus-5-5:   {input_usd_per_mtok: 4.00, output_usd_per_mtok: 20.00}
   claude-sonnet-5-5: {input_usd_per_mtok: 2.00, output_usd_per_mtok: 10.00}
   claude-haiku-5-5:  {input_usd_per_mtok: 0.10, output_usd_per_mtok: 0.50}
-  # add the second provider's model here when it is chosen
+  # OpenRouter charges the provider's own price per token (checked 2026-12-12).
+  # Haiku 5.5 costs 5 times this for prompts over 100,000 tokens; relay
+  # does not know about such steps and counts too little for them.
+  anthropic/claude-sonnet-5.5: {input_usd_per_mtok: 2.00, output_usd_per_mtok: 10.00}
+  anthropic/claude-haiku-5.5:  {input_usd_per_mtok: 0.10, output_usd_per_mtok: 0.50}
+  openai/gpt-6.2-sol:          {input_usd_per_mtok: 2.00, output_usd_per_mtok: 10.00}
+  openai/gpt-6-luna:           {input_usd_per_mtok: 0.10, output_usd_per_mtok: 0.50}
 
 providers:
-  anthropic:
+  # OpenRouter: one key, models from many companies. It is split in two because
+  # each provider has its own circuit breaker: when Claude fails, only that
+  # breaker opens, and the GPT backup is still tried.
+  openrouter-claude: &openrouter
+    type: openai_compat
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    timeout_s: 300            # a 16,000-token answer takes 2-3 minutes
+    models: [anthropic/claude-sonnet-5.5, anthropic/claude-haiku-5.5]
+    options:
+      extra_body:
+        provider: {data_collection: deny}   # skip hosts that may store or train on prompts
+
+  openrouter-gpt:
+    <<: *openrouter
+    models: [openai/gpt-6.2-sol, openai/gpt-6-luna]
+
+  anthropic:                  # direct, for models addressed as "anthropic/<model>"
     type: anthropic
     api_key_env: ANTHROPIC_API_KEY
     timeout_s: 120
@@ -95,19 +122,21 @@ aliases:
   smart:
     description: Strong general model, with fallback to another provider and a local model
     targets:
-      - {provider: anthropic, model: claude-sonnet-5-5}
-      - {provider: openai, model: gpt-5}        # pick your second provider's model here
+      - {provider: openrouter-claude, model: anthropic/claude-sonnet-5.5}
+      - {provider: openrouter-gpt, model: openai/gpt-6.2-sol}
       - {provider: ollama, model: llama3.2}
   fast:
     description: Cheap, quick model
     targets:
-      - {provider: anthropic, model: claude-haiku-5-5}
+      - {provider: openrouter-claude, model: anthropic/claude-haiku-5.5}
+      - {provider: openrouter-gpt, model: openai/gpt-6-luna}
       - {provider: ollama, model: llama3.2}
   faq:
     description: Like fast, plus semantic cache. Only for questions where a near-identical question may get the same answer.
     semantic_cache: true
     targets:
-      - {provider: anthropic, model: claude-haiku-5-5}
+      - {provider: openrouter-claude, model: anthropic/claude-haiku-5.5}
+      - {provider: openrouter-gpt, model: openai/gpt-6-luna}
       - {provider: ollama, model: llama3.2}
   embed:
     description: Text embeddings (POST /v1/embeddings)

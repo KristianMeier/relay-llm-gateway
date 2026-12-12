@@ -1,4 +1,8 @@
-"""Postgres (or SQLite in tests) schema: teams, API keys and the call log.
+"""Database schema: teams, API keys and the call log.
+
+SQLite by default: one file in data/, so the data follows the project folder.
+Postgres works too (DATABASE_URL=postgresql+asyncpg://...), for a server
+where several relay instances share a database.
 
 The call log never holds answers, and prompts only in masked form
 (`prompt_masked`, written when guardrails are on): the rest is metadata
@@ -8,6 +12,7 @@ The call log never holds answers, and prompts only in masked form
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, inspect, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -78,6 +83,11 @@ def _add_missing_columns(conn) -> None:
 class Database:
     def __init__(self, url: str):
         self.engine = create_async_engine(url, pool_pre_ping=True)
+        # SQLite's default journal is kept (not WAL): WAL leaves the newest rows
+        # in a second file, so copying or committing relay.db would miss them.
+        path = self.engine.url.database if self.engine.dialect.name == "sqlite" else None
+        if path and path != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.session: async_sessionmaker[AsyncSession] = async_sessionmaker(self.engine, expire_on_commit=False)
 
     async def init(self) -> None:

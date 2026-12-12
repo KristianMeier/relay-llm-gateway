@@ -148,7 +148,7 @@ class Settings(BaseModel):
     guardrails: GuardrailsConfig | None = None
     learn: LearnConfig | None = None
     # Overridden by the DATABASE_URL / REDIS_URL environment variables.
-    database_url: str = "sqlite+aiosqlite:///./relay.db"
+    database_url: str = "sqlite+aiosqlite:///./data/privat.db"
     redis_url: str = "redis://localhost:6379/0"
     usd_to_dkk: float = 6.5
     # Price per model, keyed "<provider>/<model>" or just "<model>".

@@ -192,6 +192,11 @@ def to_anthropic(req: dict, model: str, default_max_tokens: int, *, server_fallb
         body["stop_sequences"] = stops
     if req.get("user"):
         body["metadata"] = {"user_id": str(req["user"])[:256]}
+    effort = req.get("reasoning_effort")
+    if effort == "none" and "haiku" in model:
+        body["thinking"] = {"type": "disabled"}
+    elif effort and "-4-5" not in model:  # 4.5 models have no effort; Sonnet and Opus 5.5 always think
+        body["output_config"] = {"effort": "low" if effort in ("none", "minimal") else effort}
     if server_fallback and _matches(model, SERVER_FALLBACK_MODELS):
         body["fallbacks"] = "default"
     # temperature / top_p / top_k: rejected by API version 2026-10-21, dropped.

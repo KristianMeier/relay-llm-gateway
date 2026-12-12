@@ -121,3 +121,38 @@ async def test_openai_compat_stream_and_missing_done():
         200, content=openai_sse(chunks).replace(b"data: [DONE]\n\n", b"")))
     with pytest.raises(ProviderError):
         [c async for c in _openai().stream({"messages": [{"role": "user", "content": "x"}]}, "gpt-test")]
+
+
+@respx.mock
+@pytest.mark.parametrize("body, status, retryable", [
+    ({"error": {"code": 502, "message": "model crashed"}}, 502, True),
+    ({"error": {"code": 402, "message": "no credits"}}, 402, False),
+    ({"choices": [{"index": 0, "message": {"role": "assistant", "content": "Half an ans"},
+                   "finish_reason": "error", "error": {"code": 503, "message": "gone"}}]}, 503, True),
+    ({"error": "no code"}, None, True),
+])
+async def test_openai_compat_error_in_a_200_body_is_an_error(body, status, retryable):
+    respx.post(f"{OPENAI}/chat/completions").mock(return_value=httpx.Response(200, json=body))
+    with pytest.raises(ProviderError) as e:
+        await _openai().chat({"messages": [{"role": "user", "content": "x"}]}, "gpt-test")
+    assert e.value.upstream_status == status and e.value.retryable is retryable
+
+
+@respx.mock
+async def test_openai_compat_error_on_a_stream_choice():
+    chunks = [{"id": "c", "object": "chat.completion.chunk", "created": 1, "model": "gpt-test",
+               "choices": [{"index": 0, "delta": {}, "finish_reason": "error",
+                            "error": {"code": 502, "message": "gone"}}]}]
+    respx.post(f"{OPENAI}/chat/completions").mock(return_value=httpx.Response(200, content=openai_sse(chunks)))
+    with pytest.raises(ProviderError):
+        [c async for c in _openai().stream({"messages": [{"role": "user", "content": "x"}]}, "gpt-test")]
+
+
+@respx.mock
+async def test_openai_compat_extra_body_wins_over_the_request():
+    route = respx.post(f"{OPENAI}/chat/completions").mock(return_value=httpx.Response(200, json={"choices": []}))
+    cfg = ProviderConfig(type="openai_compat", base_url=OPENAI,
+                         options={"extra_body": {"provider": {"data_collection": "deny"}}})
+    await OpenAICompatProvider("or", cfg).chat(
+        {"messages": [], "provider": {"data_collection": "allow"}}, "m")
+    assert json.loads(route.calls.last.request.content)["provider"] == {"data_collection": "deny"}

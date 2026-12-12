@@ -1,6 +1,12 @@
 """Adapter for any OpenAI-compatible chat-completions API (OpenAI, Groq,
-Mistral, Together, vLLM, LM Studio, ...). The format is already OpenAI's, so
-the request is passed through with the upstream model name swapped in."""
+Mistral, Together, OpenRouter, vLLM, LM Studio, ...). The format is already
+OpenAI's, so the request is passed through with the upstream model name
+swapped in.
+
+options:
+  extra_body: fields added to every chat request, e.g. OpenRouter's
+              `provider: {data_collection: deny}`. They win over the client's.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +15,7 @@ from collections.abc import AsyncIterator
 
 import httpx
 
-from relay.errors import ProviderError
+from relay.errors import ProviderError, client_status_for, status_is_retryable
 from relay.providers.base import Provider
 from relay.sse import iter_sse
 
@@ -27,10 +33,28 @@ class OpenAICompatProvider(Provider):
 
     def _body(self, req: dict, model: str, stream: bool) -> dict:
         body = {k: v for k, v in req.items() if k not in GATEWAY_FIELDS}
+        body.update(self.config.options.get("extra_body") or {})
         body["model"] = model
         if stream:
             body["stream"] = True
         return body
+
+    def _raise_body_error(self, obj: dict, kind: str) -> None:
+        """A router such as OpenRouter has already sent 200 when the model
+        fails, so the error comes in the body: at the top level or on the
+        choice, next to partial content."""
+        choice = (obj.get("choices") or [{}])[0]
+        error = obj.get("error") or choice.get("error")
+        if not error:
+            return
+        code = error.get("code") if isinstance(error, dict) else None
+        status = code if isinstance(code, int) and 400 <= code < 600 else None
+        raise ProviderError(
+            f"{self.name} {kind} error: {str(error)[:500]}", provider=self.name, kind=kind,
+            status_code=client_status_for(status) if status else 502,
+            retryable=status_is_retryable(status) if status else True,
+            upstream_status=status,
+        )
 
     async def chat(self, req: dict, model: str) -> dict:
         try:
@@ -39,7 +63,9 @@ class OpenAICompatProvider(Provider):
             raise self.transport_error(exc) from exc
         if r.status_code >= 400:
             raise self.http_error(r)
-        return r.json()
+        obj = r.json()
+        self._raise_body_error(obj, "http")
+        return obj
 
     async def stream(self, req: dict, model: str) -> AsyncIterator[dict]:
         body = self._body(req, model, True)
@@ -51,10 +77,7 @@ class OpenAICompatProvider(Provider):
                     if data.strip() == "[DONE]":
                         return
                     obj = json.loads(data)
-                    if "error" in obj:
-                        raise ProviderError(
-                            f"{self.name} stream error: {obj['error']}", provider=self.name, kind="stream"
-                        )
+                    self._raise_body_error(obj, "stream")
                     yield obj
         except httpx.TransportError as exc:
             raise self.transport_error(exc) from exc

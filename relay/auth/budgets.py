@@ -2,8 +2,8 @@
 
 Spend for the current month is a Redis counter (`spend:<team>:<YYYY-MM>`)
 that is incremented after every call. If the counter is missing (Redis was
-restarted) it is rebuilt from the call log in Postgres, which is the source
-of truth. If Redis is down, the check reads Postgres directly.
+restarted) it is rebuilt from the call log in the database, which is the source
+of truth. If Redis is down, the check reads the database directly.
 
   >= warn_ratio (80 %)  the call goes through, the response carries a
                         warning header, and the first crossing is logged
@@ -99,7 +99,7 @@ class Budgets:
             await self.redis.set(key, total, nx=True, ex=40 * 86400)
             return float(await self.redis.get(key) or total)
         except RedisError as exc:
-            log.warning("budget counter unavailable, reading Postgres: %s", exc)
+            log.warning("budget counter unavailable, reading the database: %s", exc)
             return await self.spent_from_db(team_id, month)
 
     async def check(self, p: Principal) -> BudgetStatus:
@@ -119,7 +119,7 @@ class Budgets:
         key = f"spend:{p.team_id}:{month}"
         try:
             if not await self.redis.exists(key):
-                await self.spent(p.team_id)  # seed from Postgres first
+                await self.spent(p.team_id)  # seed from the database first
             total = float(await self.redis.incrbyfloat(key, cost_dkk))
             if p.budget_dkk and total >= p.budget_dkk * self.warn_ratio:
                 if await self.redis.set(f"budget-warned:{p.team_id}:{month}", 1, nx=True, ex=40 * 86400):

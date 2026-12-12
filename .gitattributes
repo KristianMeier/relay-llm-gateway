@@ -1,0 +1,5 @@
+# Same line endings on every computer; Linux containers need LF.
+* text=auto eol=lf
+*.db binary
+*.png binary
+*.jpg binary

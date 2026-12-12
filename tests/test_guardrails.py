@@ -350,3 +350,10 @@ async def test_old_database_gets_new_columns(tmp_path):
         cols = {r[1] for r in (await conn.execute(text("PRAGMA table_info(calls)"))).all()}
     await db.close()
     assert {"prompt_masked", "guardrail"} <= cols
+
+
+@pytest.mark.parametrize("path", ["/v1/chat/completions", "/v1/embeddings"])
+@pytest.mark.parametrize("body", [b'{"model": ', '{"model": "på"}'.encode("latin-1")])
+async def test_unreadable_body_is_a_400(client, path, body):
+    r = await client.post(path, content=body, headers={"content-type": "application/json"})
+    assert r.status_code == 400 and "UTF-8" in r.json()["error"]["message"]

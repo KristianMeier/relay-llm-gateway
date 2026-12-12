@@ -278,3 +278,12 @@ async def test_busy_redis_pool_waits_instead_of_failing_open():
     from relay.app import redis_client
 
     assert isinstance(redis_client("redis://localhost:1/0").connection_pool, aioredis.BlockingConnectionPool)
+
+
+async def test_relay_yaml_backup_survives_an_open_breaker_on_the_main_model():
+    """Both go through OpenRouter, but on two providers with a breaker each."""
+    settings = Settings.load("relay.yaml")
+    for alias in ("smart", "fast", "faq"):
+        first, backup = settings.resolve(alias)[:2]
+        assert first.provider != backup.provider
+        assert all(t.model in settings.prices for t in (first, backup))

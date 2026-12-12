@@ -174,7 +174,9 @@ class SmartRouter:
 
     async def _llm(self, text: str) -> Decision:
         result, target, _ = await self.gateway.chat({
-            "model": self.config.llm_alias, "max_tokens": 3,
+            # One word. Thinking is on by default on Haiku 5.5 and would use up
+            # max_tokens before the answer. 16 is the lowest OpenAI accepts.
+            "model": self.config.llm_alias, "max_tokens": 16, "reasoning_effort": "none",
             "messages": [{"role": "system", "content": LLM_SYSTEM},
                          {"role": "user", "content": f"<request>\n{text}\n</request>\nEASY or HARD?"}],
         })

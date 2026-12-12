@@ -27,8 +27,10 @@ export function Database() {
     <Chapter id="database" title="Databasen husker, hvad der skete">
       <p>
         Når du slukker et program, glemmer det alt, hvad det havde i hukommelsen. Det, der skal huskes, ligger i en{" "}
-        <Term word="database">et program, der gemmer data på disken og kan svare på spørgsmål om dem</Term>. relay bruger
-        PostgreSQL, som er gratis og meget udbredt. Data ligger i tre tabeller, der ligner regneark:
+        <Term word="database">data på disken, der er ordnet, så man kan stille spørgsmål om dem</Term>. relay bruger
+        SQLite, som er gratis og meget udbredt. Hele databasen er én fil, <code>data/relay.db</code>. Den følger med
+        projektet i Git, så du har den samme database på alle dine computere. Data ligger i tre tabeller, der ligner
+        regneark:
       </p>
       <div className="schema">
         <div><strong>teams</strong><span>id</span><span>name</span><span>monthly_budget_dkk</span></div>

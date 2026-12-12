@@ -36,8 +36,8 @@ class ProviderError(RelayError):
     retryable    trying the same provider again can help (timeouts, connection
                  errors, 408/409/425/429, 5xx, 529).
     fallback_ok  another provider may succeed: every retryable error, plus
-                 provider-side configuration problems (401/403/404 upstream,
-                 missing key). A 400/413/422 means the request itself is bad,
+                 provider-side problems that only its owner can fix (401/403/404
+                 upstream, 402 out of credits, missing key). A 400/413/422 means the request itself is bad,
                  so it is returned to the client without fallback.
     """
 
@@ -63,7 +63,7 @@ class ProviderError(RelayError):
 
     @property
     def fallback_ok(self) -> bool:
-        return self.retryable or self.kind == "config" or self.upstream_status in (401, 403, 404)
+        return self.retryable or self.kind == "config" or self.upstream_status in (401, 402, 403, 404)
 
     @property
     def counts_against_provider(self) -> bool:

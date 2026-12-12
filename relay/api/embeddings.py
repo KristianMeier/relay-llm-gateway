@@ -51,8 +51,8 @@ async def create_embeddings(request: Request):
     principal = await pipeline.authenticate(request)
     try:
         body = await request.json()
-    except json.JSONDecodeError as exc:
-        raise BadRequest("Request body must be valid JSON") from exc
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise BadRequest("Request body must be valid JSON in UTF-8") from exc
     inputs = _inputs(body)
     gateway.embedding_targets(body)  # 400/404 before spending rate limit
     # The limiter estimates tokens from chat messages: present the inputs as one.

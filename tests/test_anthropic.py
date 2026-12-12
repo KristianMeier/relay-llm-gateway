@@ -235,3 +235,17 @@ async def test_http_stream():
     chunks = [c async for c in _provider().stream(
         {"messages": [{"role": "user", "content": "hi"}], "tools": [WEATHER_TOOL]}, "claude-sonnet-5-5")]
     assert chunks[-1]["choices"][0]["finish_reason"] == "tool_calls"
+
+
+@pytest.mark.parametrize("model, effort, thinking, output_config", [
+    ("claude-haiku-5-5", "none", {"type": "disabled"}, None),
+    ("claude-sonnet-5-5", "none", None, {"effort": "low"}),
+    ("claude-haiku-5-5", "high", None, {"effort": "high"}),
+    ("claude-haiku-5-5", None, None, None),
+])
+def test_reasoning_effort(model, effort, thinking, output_config):
+    req = {"messages": [{"role": "user", "content": "x"}]}
+    if effort:
+        req["reasoning_effort"] = effort
+    body = to_anthropic(req, model, 1024)
+    assert body.get("thinking") == thinking and body.get("output_config") == output_config

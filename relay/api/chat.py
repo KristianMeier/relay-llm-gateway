@@ -58,8 +58,8 @@ async def chat_completions(request: Request):
     principal = await pipeline.authenticate(request)
     try:
         body = _validate(await request.json())
-    except json.JSONDecodeError as exc:
-        raise BadRequest("Request body must be valid JSON") from exc
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise BadRequest("Request body must be valid JSON in UTF-8") from exc
     # Mask personal data first: the router, the cache, the provider and the
     # call log only ever see the masked request.
     guard = request.app.state.guardrails

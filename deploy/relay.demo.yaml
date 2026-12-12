@@ -3,6 +3,9 @@
 # real providers behind the same stack.
 default_max_tokens: 1024
 
+# In git, so it follows the project to another computer. Only made-up data.
+database_url: sqlite+aiosqlite:///./data/relay.db
+
 reliability:
   max_attempts: 2
   base_delay_s: 0.05

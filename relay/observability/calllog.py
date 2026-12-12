@@ -1,4 +1,4 @@
-"""Call log in Postgres, written in the background so it adds no latency,
+"""Call log in the database, written in the background so it adds no latency,
 and the usage report built from it."""
 
 from __future__ import annotations

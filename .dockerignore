@@ -5,10 +5,9 @@
 .venv
 **/__pycache__
 .pytest_cache
-*.db
+data/
 models/
 evals/
-tests/
 docs/
 !docs/load-test.json
 frontend/node_modules/

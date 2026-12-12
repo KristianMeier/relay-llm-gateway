@@ -1,6 +1,6 @@
 # relay
 
-`relay` er en OpenAI-kompatibel API foran Anthropic, enhver OpenAI-kompatibel udbyder og Ollama. Den gør LLM-kald pålidelige, billigere og sporbare for et team.
+`relay` er en OpenAI-kompatibel API foran OpenRouter, Anthropic, enhver OpenAI-kompatibel udbyder og Ollama. Den gør LLM-kald pålidelige, billigere og sporbare for et team.
 
 **Ny her? Start med læringssiden.** Den forklarer projektet fra bunden på dansk, og du kan selv slukke for en AI-tjeneste, bruge et budget op og kigge ned i databasen:
 
@@ -8,11 +8,13 @@
 docker compose up -d --build      # åbn bagefter http://localhost:8080
 ```
 
+Du skal kun bruge Docker. Databasen er en fil i projektet, `data/relay.db`, så intet går tabt, hvis Docker bliver ryddet (se [Databasen](#databasen-og-flere-computere)).
+
 ![Læringssiden. Til højre viser et omstillingsbord den vej, den seneste besked tog gennem relay.](docs/laeringsside.jpg)
 
 ![Grafana-dashboardet med live-data fra demo-klienten i `docker compose`. De to røde felter under "Circuit breakers" er kaos-perioder, hvor den primære udbyder fejler. Trafikken går til backup-udbyderen, og fejlraten forbliver 0 %.](docs/grafana.png)
 
-*Grafana under `docker compose up`, med 8 minutters trafik fra demo-klienten mod de falske udbydere. Den primære udbyder fejler i to perioder (de røde felter under "Circuit breakers"). Breakeren åbner, trafikken går til backup-udbyderen, latency stiger, men fejlraten forbliver 0,00 %.*
+*Grafana med 8 minutters trafik fra demo-klienten mod de falske udbydere. Den primære udbyder fejler i to perioder (de røde felter under "Circuit breakers"). Breakeren åbner, trafikken går til backup-udbyderen, latency stiger, men fejlraten forbliver 0,00 %.*
 
 ## Status
 
@@ -20,9 +22,9 @@ docker compose up -d --build      # åbn bagefter http://localhost:8080
 |---|---|---|
 | 1 | Proxy: `/v1/chat/completions` (med og uden streaming), `/v1/models`, tre adaptere, aliaser | ✅ |
 | 2 | Pålidelighed: retries, fallback, circuit breaker, fejlsimulator | ✅ |
-| 3 | Nøgler, budgetter og rate limits | ✅ (testet mod SQLite/fakeredis og kørt mod Postgres/Redis i `docker compose`) |
+| 3 | Nøgler, budgetter og rate limits | ✅ (kørt mod både SQLite og Postgres) |
 | 4 | Eksakt og semantisk cache, `/v1/embeddings` | ✅ |
-| 5 | Smart routing: alias `auto`, LLM- og lokal klassifikator | 🟡 kode og tests klar, eval mod rigtige modeller ikke kørt |
+| 5 | Smart routing: alias `auto`, LLM- og lokal klassifikator | ✅ målt mod rigtige modeller |
 | 6 | Guardrails: maskering af CPR, e-mail, telefon og kort, gendannelse, output-politik | ✅ |
 | 7 | Observability og admin-UI: Prometheus, Grafana, OpenTelemetry/Jaeger, `docker compose` | ✅ |
 | 8 | Load test og kaos-test | 🟡 overhead og kapacitet målt, kaos-testen under load mangler en gyldig kørsel (se fase 8) |
@@ -39,7 +41,7 @@ Alle tal herunder er målt. Det, der ikke er målt endnu, står som "ikke målt"
 | Budgetstop (team med 4 kr./md.) | advarsel ved 81 %, stop ved 100 %, 127 afvist | [docs/usage-report.md](docs/usage-report.md) |
 | Semantisk cache, valgt tærskel 0,97 (dansk testsæt, test-halvdel) | 8 % af omformuleringer fanget, 0 forkerte hits | [docs/semantic-cache-eval.md](docs/semantic-cache-eval.md) |
 | Lokal let/svær-klassifikator mod håndmærker (200 forespørgsler, ikke brugt til træning) | 94,5 % enighed, 99 % af de svære fanget | `relay/routing/easy_hard.json` |
-| Smart routing: besparelse og kvalitetstab vs. altid stor model | ikke målt (kræver ~2–7 USD i API-kald, se fase 5) | – |
+| Smart routing: besparelse og kvalitetstab vs. altid stor model | **15 % billigere (10–21 %), 90 % kvalitet (87–93 %)**, klart dårligere svar på 1,5 % af spørgsmålene | [docs/routing-eval.md](docs/routing-eval.md), fase 5 |
 | Overhead ved 50 forespørgsler/s | **p50 +3,7 ms, p99 +8,1 ms**. Tid til første token i streams: p50 +4,8 ms, p99 +15,0 ms | [docs/load-test.json](docs/load-test.json), fase 8 |
 | Kapacitet, én proces på en bærbar | **100 forespørgsler/s** i alle tre runder. Enkelte runder holdt op til 200 | samme |
 | Kaos-fejlrate under load (50/s) | ikke målt gyldigt endnu (se fase 8) | – |
@@ -59,7 +61,7 @@ flowchart LR
     GO --> C
     CA -.-> RE[(Redis)]
     CA -->|miss| GW[Gateway<br/>alias → targets]
-    GW -.-> LOG[(Postgres<br/>kald-log)]
+    GW -.-> LOG[(SQLite<br/>kald-log)]
     GW -.->|/metrics| PR[(Prometheus → Grafana)]
     GW -.->|OTLP| JG[(Jaeger<br/>traces)]
     GW --> R[Retry + fallback<br/>circuit breaker pr. udbyder]
@@ -69,7 +71,7 @@ flowchart LR
     R --> F[Falsk udbyder]
     R --> E[Lokale embeddings<br/>fastembed]
     A --> AU[(Anthropic)]
-    O --> OU[(OpenAI, Groq, vLLM …)]
+    O --> OU[(OpenRouter, OpenAI, vLLM …)]
     L --> LU[(Ollama)]
     R -->|svar| GO
 ```
@@ -101,19 +103,36 @@ Ting fra den aktuelle Anthropic-dokumentation (API-version `2026-10-21`), som ad
 - Adaptiv thinking er slået til som standard. `thinking`-blokke findes ikke i OpenAI-formatet og bliver ikke sendt videre.
 - Anthropics egen fallback ved afvisninger (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`) er slået til for Sonnet/Opus 5.5. Den kan slås fra med `options.server_fallback: false` på udbyderen.
 
+- `reasoning_effort` (OpenAI) bliver til `output_config.effort`. `none` slår thinking fra på Haiku. Sonnet og Opus 5.5 tænker altid, så der bliver det til `low`.
+
+### OpenRouter
+
+`relay.yaml` bruger [OpenRouter](https://openrouter.ai) til både hovedmodeller og backup, så der kun skal én nøgle til (`OPENROUTER_API_KEY`):
+
+| Alias | Hovedmodel | Backup | Sidste udvej |
+|---|---|---|---|
+| `smart` | Claude Sonnet 5.5 | GPT-6.2 Sol | lokal Ollama |
+| `fast`, `faq` | Claude Haiku 5.5 | GPT-6 Luna | lokal Ollama |
+
+- OpenRouter er sat op som to udbydere, `openrouter-claude` og `openrouter-gpt`, fordi breakeren sidder på udbyderen. Med én udbyder ville fejl hos Claude også spærre for backuppen.
+- Er selve OpenRouter nede, er både hovedmodel og backup væk, og kun Ollama er tilbage.
+- OpenRouter kan sende `200 OK` og først bagefter opdage en fejl, som så står inde i svaret. Adapteren læser den og behandler den som enhver anden fejl, så retry og fallback virker.
+- `options.extra_body` lægger faste felter på hvert kald. Her er det `provider: {data_collection: deny}`, så OpenRouter kun vælger værter, der ikke gemmer eller træner på forespørgslerne.
+- Nye OpenRouter-konti må kun lave 20 kald i minuttet pr. model (set 2026-12-12). Derover svarer den 429, og relay går til backuppen.
+
 ### Ollama-oversættelsen
 
 Ollamas `/api/chat` har tool-argumenter som objekter og ingen id på tool calls. Gatewayen laver `call_…`-id'er og slår værktøjsnavnet op igen, når et `tool`-svar kommer tilbage (`tool_name`). Billeder skal være base64-data-URL'er. `max_tokens` bliver til `options.num_predict`.
 
 ## Pålidelighed (fase 2)
 
-Et alias er en fallback-kæde. `smart` er f.eks. Anthropic → en anden OpenAI-kompatibel udbyder → lokal Ollama. For hvert mål i kæden:
+Et alias er en fallback-kæde. `smart` er f.eks. Claude Sonnet 5.5 → GPT-6.2 Sol → lokal Ollama. For hvert mål i kæden:
 
 | Fejl | Prøv igen på samme udbyder? | Fallback til næste? | Tæller i circuit breaker? |
 |---|---|---|---|
 | Timeout, connection refused/reset | ja | ja | ja |
 | HTTP 408, 409, 425, 429, 5xx, 529 (overloaded) | ja (`Retry-After` respekteres) | ja | ja |
-| HTTP 401, 403, 404 fra udbyderen, manglende nøgle | nej | ja | ja |
+| HTTP 401, 402 (ingen kredit), 403, 404 fra udbyderen, manglende nøgle | nej | ja | ja |
 | HTTP 400, 413, 422 (forespørgslen er forkert) | nej | nej, fejlen går til klienten | nej |
 | Stream, der fejler eller går i stå før første indhold | ja | ja | ja |
 | Stream, der fejler efter indhold er sendt | – | nej, fejlen sendes i streamen | ja |
@@ -148,10 +167,10 @@ Breakeren åbnede 0,1 s efter nedbruddet. Halvåbne prøver hvert 2. sekund fand
 
 - **API-nøgler** (`rk-…`) tilhører et team og en bruger. Databasen gemmer kun en HMAC-SHA256 af nøglen (med en valgfri `RELAY_KEY_PEPPER`) og de første 10 tegn til visning. Nøglen vises kun én gang, når den oprettes. Nøglerne er tilfældige 256-bit-værdier, så en langsom password-hash ville kun gøre hver forespørgsel langsommere uden at give mere sikkerhed.
 - **Rate limits:** to token buckets pr. nøgle i Redis, én for forespørgsler og én for tokens pr. minut. De tjekkes og trækkes i ét Lua-script, så flere gateway-instanser ikke kan race. Prompten estimeres (tegn/4) og trækkes på forhånd. Det faktiske forbrug afregnes bagefter og kan sende bucket'en i minus, så næste kald venter. Ved 429 fortæller `Retry-After` præcis, hvornår der er plads igen.
-- **Budgetter** pr. team i kroner pr. måned. Forbruget tælles i Redis og genopbygges fra kald-loggen i Postgres, hvis tælleren mangler. Fra 80 % får svarene headeren `x-relay-budget-warning`, og første gang logges en advarsel. Ved 100 % afvises kald med **HTTP 402** `insufficient_quota`. Det er ikke 429, fordi OpenAI-klienten selv prøver 429 igen.
+- **Budgetter** pr. team i kroner pr. måned. Forbruget tælles i Redis og genopbygges fra kald-loggen i databasen, hvis tælleren mangler. Fra 80 % får svarene headeren `x-relay-budget-warning`, og første gang logges en advarsel. Ved 100 % afvises kald med **HTTP 402** `insufficient_quota`. Det er ikke 429, fordi OpenAI-klienten selv prøver 429 igen.
 - **Pris** pr. kald beregnes ud fra pristabellen i `relay.yaml` (USD pr. million tokens, omregnet med `usd_to_dkk`).
 - **Kald-log:** model, udbyder, tokens, pris, latency, cache-hit, antal forsøg og status for hvert kald, også afviste. Prompts og svar logges ikke. Loggen skrives af én baggrundsskriver i batches, så den ikke forsinker forespørgslerne.
-- **Hvis Redis er nede,** lader rate limiteren kald gå igennem (fail open), og budget-tjekket læser Postgres direkte. Redis-klienten har korte timeouts og ingen egne retries.
+- **Hvis Redis er nede,** lader rate limiteren kald gå igennem (fail open), og budget-tjekket læser databasen direkte. Redis-klienten har korte timeouts og ingen egne retries.
 
 Admin-API'et kræver `RELAY_ADMIN_KEY`:
 
@@ -213,7 +232,22 @@ Alle forkerte hits kom fra de svære negativer. Ingen af de urelaterede spørgsm
 
 Hvis klassifikatoren fejler, går forespørgslen til `on_error` (standard `hard`: hellere betale end give et dårligt svar).
 
-**Evaluering** (`evals/routing/run.py`): 200 blandede danske forespørgsler (120 lette, 80 svære). Begge modeller svarer på alle 200. Opus 5.5 dømmer den lille models svar mod den stores i tilfældig rækkefølge. Strategierne "altid stor", "altid lille", "auto (LLM)", "auto (lokal)" og "håndmærker" sammenlignes på kvalitet, pris og latenstid med bootstrap-konfidensintervaller. Scriptet er kørt helt igennem mod en mocket Anthropic. **Kørslen mod de rigtige modeller er ikke lavet endnu**, så der er ingen tal her. Overslaget med talte input-tokens er 2,28 USD forventet og højst 6,82 USD (`evals/routing/results/estimate.md`).
+**Evaluering** (`evals/routing/run.py`): 200 blandede danske forespørgsler (120 lette, 80 svære). Begge modeller svarer på alle 200. GPT-6.2 Sol, som er fra et andet firma, dømmer den lille models svar mod den stores, én gang i hver rækkefølge. Strategierne "altid stor", "altid lille", "auto (LLM)", "auto (lokal)" og "håndmærker" sammenlignes på kvalitet, pris og latenstid med bootstrap-konfidensintervaller. Alle kald gik gennem relay til OpenRouter.
+
+| Strategi | Til stor model | Kvalitet mod stor model | Klart dårligere svar | Pris pr. 1.000 | Besparelse |
+|---|---:|---:|---:|---:|---:|
+| Altid stor (Sonnet 5.5) | 100 % | 100 % | 0 % | 10,23 USD | – |
+| Altid lille (Haiku 5.5) | 0 % | 74,5 % (70,5–78,5) | 6,2 % (3,2–9,5) | 0,54 USD | 95 % (94–95) |
+| `auto`, lokal klassifikator (standard) | 44 % | 90,1 % (87,2–92,9) | 1,5 % (0,0–3,5) | 8,73 USD | 15 % (10–21) |
+| `auto`, LLM-klassifikator | 40 % | 90,4 % (87,6–93,1) | 1,0 % (0,0–2,5) | 8,82 USD | 14 % (10–19) |
+
+Det betyder det:
+
+- **Besparelsen er mindre, end man skulle tro.** 56 % af spørgsmålene går til den billige model, men det er de korte. De svære giver lange svar, og de udgør 85 % af regningen hos den store model. Besparelsen afhænger derfor af, hvor mange lette spørgsmål der er, og hvor lange svarene er.
+- **Klassifikatoren er ikke flaskehalsen.** Selv med de perfekte håndmærker er besparelsen 14 %.
+- **Den lille model er også lidt dårligere på lette spørgsmål** (84 % i snit). Oftest er svaret brugbart, men mindre præcist. Oversættelse (75 %) og hverdagsråd (60 %) er svagest, men der er kun 10–12 spørgsmål i hver.
+
+Forbehold: spørgsmålene er skrevet til testen og er ikke rigtig trafik. Der er kun én dommer. Den gav samme score i begge rækkefølger i 84 % af parrene og valgte oftere det svar, der stod først (165 mod 122 gange). 100 % er heller ikke et realistisk loft, for to svar fra den samme store model ville nok heller ikke altid blive kaldt lige gode. Det er ikke målt. Alle tal står i [docs/routing-eval.md](docs/routing-eval.md), og svar og domme ligger i `evals/routing/results/`.
 
 ## Guardrails (fase 6)
 
@@ -284,13 +318,35 @@ Siden har ikke admin-nøglen. Den bruger nogle få endpoints uden nøgle under `
 
 Udvikling uden Docker: `cd frontend && npm ci && RELAY_URL=http://localhost:8000 npm run dev`. Test: `npm test`.
 
+### Databasen og flere computere
+
+Databasen er SQLite: én fil i mappen `data/`. Den ligger uden for Docker, så images, containere og volumes kan slettes uden tab.
+
+| Fil | Bruges af | I Git? |
+|---|---|---|
+| `data/relay.db` | demoen og læringssiden (kun falske AI'er) | ja |
+| `data/privat.db` | `relay.yaml` med rigtige modeller | nej, for repoet er offentligt, og filen indeholder det, folk har skrevet (maskeret, men navne og adresser bliver ikke maskeret) |
+
+Sådan tager du dataene med til en anden computer:
+
+```bash
+docker compose stop                                   # så filen ikke ændrer sig imens
+git add data/relay.db && git commit -m "Gem database" && git push
+```
+
+På den anden computer: `git pull`, før du starter Docker. Git kan ikke flette to udgaver af en database. Er den ændret begge steder, skal du vælge den ene: `git checkout --theirs data/relay.db` eller `--ours`.
+
+Til en server med flere relay-instanser kan `DATABASE_URL` pege på Postgres i stedet.
+
 ### Hele stakken med `docker compose`
 
 ```bash
-docker compose up --build
+docker compose up -d --build                # læringssiden, gatewayen, Redis, Prometheus, Grafana, Jaeger
+docker compose --profile demo up -d         # også 10 minutters legetrafik, så graferne har noget at vise
+docker compose run --rm --build test        # alle Python-tests
 ```
 
-Det starter læringssiden, gatewayen, Postgres, Redis, Prometheus, Grafana, Jaeger og en demo-klient (`scripts/demo_traffic.py`). Demo-klienten opretter tre teams og sender en blanding af forespørgsler. Hvert 90. sekund får den den primære falske udbyder til at fejle i 25 sekunder. Compose bruger `deploy/relay.demo.yaml`, som kun har falske udbydere, så demoen koster ingenting. Priserne i den er opdigtede, så pris-panelerne har noget at vise. Med `RELAY_CONFIG=relay.yaml` kører de rigtige udbydere bag den samme stak. Så virker læringssidens demoer ikke.
+Demo-klienten (`scripts/demo_traffic.py`) opretter tre teams og sender en blanding af forespørgsler. Hvert 90. sekund får den den primære falske udbyder til at fejle i 25 sekunder. Compose bruger `deploy/relay.demo.yaml`, som kun har falske udbydere, så demoen koster ingenting. Priserne i den er opdigtede, så pris-panelerne har noget at vise. Med `RELAY_CONFIG=relay.yaml` kører de rigtige udbydere bag den samme stak. Så virker læringssidens demoer ikke.
 
 | Tjeneste | Adresse |
 |---|---|
@@ -300,7 +356,7 @@ Det starter læringssiden, gatewayen, Postgres, Redis, Prometheus, Grafana, Jaeg
 | Prometheus | http://localhost:9090 |
 | Jaeger (traces) | http://localhost:16686 |
 
-Portene er kun bundet til `127.0.0.1`. Er en port optaget, kan den flyttes med `WEB_PORT`, `RELAY_PORT`, `GRAFANA_PORT`, `PROMETHEUS_PORT` eller `JAEGER_PORT`, f.eks. `GRAFANA_PORT=3300 docker compose up`. Dashboardet ligger som kode i `deploy/grafana/dashboards/relay.json` og bliver provisioneret ved opstart.
+Portene er kun bundet til `127.0.0.1`. Er en port optaget, kan den flyttes med `WEB_PORT`, `RELAY_PORT`, `GRAFANA_PORT`, `PROMETHEUS_PORT` eller `JAEGER_PORT`, f.eks. med linjen `GRAFANA_PORT=3300` i `.env`. Dashboardet ligger som kode i `deploy/grafana/dashboards/relay.json` og bliver provisioneret ved opstart.
 
 Det ses i demoen (målt i den kørsel, screenshottet er fra, med to kaos-perioder): 12 kald mod den primære udbyder fejlede, altså 6 pr. periode. 5 af dem åbner breakeren, og 1 er prøvekaldet, når breakeren bliver halvåben. 543 kald sprang den primære over og gik direkte til backup. Demo-klienten fik 6.434 svar med 200 og 493 med 429 og ingen fejl. De 429-svar er alle til teamet `data`, som har en lav rate limit.
 
@@ -314,7 +370,7 @@ uv run python scripts/loadtest.py chaos      # dræb og frys den primære udbyde
 uv run python scripts/loadtest.py report && uv run python scripts/loadtest.py down
 ```
 
-k6 sender et fast antal nye forespørgsler pr. sekund, uanset hvor langsomt der svares. Hele pipelinen er slået til: nøgle, rate limit, budget, cache-opslag og guardrails. Tracing er slået fra. Udbyderen er falsk, svarer efter 200 ms og bliver kaldt over rigtig HTTP. Alt kører på samme bærbare (i5-1335U, Docker Desktop), også k6.
+k6 sender et fast antal nye forespørgsler pr. sekund, uanset hvor langsomt der svares. Hele pipelinen er slået til: nøgle, rate limit, budget, cache-opslag og guardrails. Tracing er slået fra. Udbyderen er falsk, svarer efter 200 ms og bliver kaldt over rigtig HTTP. Alt kører på samme bærbare (i5-1335U, Docker Desktop), også k6. Load-testen bruger Postgres, som resten af stakken også gjorde, da den blev målt. Med SQLite er kapaciteten ikke målt.
 
 **Overhead** ved 50/s i 60 s:
 
@@ -333,11 +389,15 @@ Rundernes resultater er meget forskellige over 100/s (de blege prikker): én run
 
 ## Quickstart
 
+For at bruge rigtige modeller skal du kopiere `.env.example` til `.env` og udfylde:
+
 ```bash
-cp .env.example .env          # udfyld ANTHROPIC_API_KEY og RELAY_ADMIN_KEY
-uv sync
-uv run uvicorn relay.app:app --port 8000
+OPENROUTER_API_KEY=...        # fra openrouter.ai
+RELAY_ADMIN_KEY=...           # find selv på en lang nøgle
+RELAY_CONFIG=relay.yaml       # rigtige modeller i stedet for de falske
 ```
+
+Start med `docker compose up -d --build`, og lav et team og en nøgle på http://localhost:8000/admin/ui.
 
 Peg din eksisterende OpenAI-klient på gatewayen:
 
@@ -348,15 +408,17 @@ client = OpenAI(base_url="http://localhost:8000/v1", api_key="rk-...")  # nøgle
 r = client.chat.completions.create(model="smart", messages=[{"role": "user", "content": "Hej!"}])
 ```
 
-Modelnavne er enten et alias fra `relay.yaml` (`smart`, `fast`, `faq`, `local`, `echo`, `embed`) eller `<udbyder>/<model>`, f.eks. `anthropic/claude-opus-5-5`. Svaret har headerne `x-relay-provider` og `x-relay-model`, så du kan se, hvem der svarede.
+Modelnavne er enten et alias fra `relay.yaml` (`smart`, `fast`, `faq`, `local`, `echo`, `embed`) eller `<udbyder>/<model>`, f.eks. `openrouter-claude/anthropic/claude-haiku-5.5`. Svaret har headerne `x-relay-provider` og `x-relay-model`, så du kan se, hvem der svarede.
 
 `scripts/smoke.py` kører tekst, streaming og tool calls mod en kørende gateway med den officielle klient (`uv run python scripts/smoke.py echo smart`). Modellen `echo` er gratis. De andre kalder rigtige udbydere.
 
 ## Tests
 
 ```bash
-uv run pytest
+docker compose run --rm --build test
 ```
+
+Python-kommandoerne i resten af README (`uv run …`) er til målinger og kræver [uv](https://docs.astral.sh/uv/) på computeren.
 
 Testene kalder aldrig rigtige udbydere. Upstream-værter er `*.test`-navne, som `respx` svarer på, eller den falske udbyder. `tests/test_openai_client.py` er accepttesten for fase 1. Den starter gatewayen på en rigtig localhost-port og bruger den officielle `openai`-klient mod alle tre adaptere: tekst, streaming, tool calls og streamede tool calls.
 
@@ -364,12 +426,12 @@ Testene kalder aldrig rigtige udbydere. Upstream-værter er `*.test`-navne, som 
 
 - **Pakkespejl:** maskinen har `UV_INDEX_URL` sat til et internt spejl, som ikke kunne nås. Projektet er installeret fra offentlig PyPI (`UV_INDEX_URL=https://pypi.org/simple`).
 - **Lange stier på Windows:** projektmappen ligger så dybt, at nogle filer i `openai`-pakken kom over Windows' grænse på 260 tegn, og importen fejlede. Løsning: læg det virtuelle miljø et kortere sted med `UV_PROJECT_ENVIRONMENT`.
-- **SQLite og samtidige skrivninger:** den første kald-log skrev én transaktion pr. kald i baggrunden. Under belastning gav det "database is locked", og rækker forsvandt. Det betød, at budgettet i Postgres var lavere end i Redis. Løsning: én skriver med kø, batch-inserts og retry. Det gjorde samtidig demoen 6× hurtigere.
+- **SQLite og samtidige skrivninger:** den første kald-log skrev én transaktion pr. kald i baggrunden. Under belastning gav det "database is locked", og rækker forsvandt. Det betød, at budgettet i databasen var lavere end i Redis. Løsning: én skriver med kø, batch-inserts og retry. Det gjorde samtidig demoen 6× hurtigere.
 - **Redis-klienten prøvede igen med backoff som standard,** så et Redis-nedbrud kostede ~5 s pr. forespørgsel. Nu er der korte timeouts og ingen retries i klienten.
-- **Docker Desktop startede ikke** på udviklingsmaskinen i de første faser. Fase 3 blev derfor først testet mod SQLite og fakeredis. Fra fase 7 kører alt mod rigtig Postgres og Redis i `docker compose`.
+- **Docker Desktop startede ikke** på udviklingsmaskinen i de første faser. Fase 3 blev derfor først testet mod SQLite og fakeredis. Fra fase 7 kørte alt mod rigtig Postgres og Redis i `docker compose`.
 - **Demoens første sekund** har p50 på ~500 ms. Det er opstart (første forbindelser og import), ikke fallback.
 - **Den første semantiske tærskel (0,95) var gættet.** Målingen viste, at den giver forkerte hits på svære negativer ("hårdkogt" vs. "blødkogt" æg: 0,966), så den blev hævet til 0,97. Det kostede de fleste hits.
-- **Den lokale klassifikators træningsdata og eval-data er skrevet af samme forfatter** i samme stil. 94,5 % enighed med håndmærkerne er derfor nok optimistisk for rigtig trafik, og håndmærker er ikke det samme som "den lille model svarer godt nok". Det sidste er det, den betalte evaluering skal måle.
+- **Den lokale klassifikators træningsdata og eval-data er skrevet af samme forfatter** i samme stil. 94,5 % enighed med håndmærkerne er derfor nok optimistisk for rigtig trafik, og håndmærker er ikke det samme som "den lille model svarer godt nok". Det sidste målte den betalte evaluering: på de lette spørgsmål fik den lille model 84 % i snit.
 - **Guardrails-testsættet er skrevet af den samme, som skrev detektorerne.** Tallene (99 % / 100 %) siger derfor mest om, at de skrivemåder, jeg kendte, virker. Rigtig tekst har andre former, f.eks. "23 45 6789", CPR uden bindestreg midt i et længere tal eller numre skrevet med ord. Den første kørsel på testhalvdelen fandt en reel fejl: `(+45 …)` fik "(" med i fundet. Fejlen blev rettet efter, at testhalvdelen var set, så det rene tal er det fra første kørsel: 98,0 % præcision og 99,0 % recall.
 - **Disken løb fuld under fase 7.** `C:` havde ~35 MB fri, da Docker skulle hente images til compose-stakken. Docker Desktops containerd fik I/O-fejl, og ingen images kunne hentes eller listes. Det forklarer nok også, at Docker Desktop ikke ville starte tidligere. Da der var ryddet op på disken, virkede Docker igen.
 - **Port 3000 var optaget** af et andet projekts container. Portene i `docker-compose.yml` kan nu flyttes med miljøvariabler.
@@ -380,6 +442,12 @@ Testene kalder aldrig rigtige udbydere. Upstream-værter er `*.test`-navne, som 
 - **Gatewayen brød sammen ved 50 forespørgsler/s i den første load test** (p50 på 3,4 s og 55 fejl). `httpcore` gennemgår alle forbindelser i puljen, hver gang en forespørgsel starter eller slutter. En profil viste 38 % af CPU-tiden dér ved 150/s. Forbindelserne er nu delt på 32 små puljer (`relay/providers/transport.py`), og `sniffio` er installeret, så Python ikke leder forgæves efter den ved hvert kald. httpx' standardgrænse på 100 forbindelser er hævet til 1.000.
 - **Rate limiteren slap alt igennem, når Redis-puljen var fuld.** Klienten fejlede straks i stedet for at vente, og limiteren er lavet til at fejle åbent. Nu venter den op til 0,5 s på en ledig forbindelse.
 - **Kaos-testens tidspunkter forsvandt første gang.** Docker husker kun de seneste 256 hændelser, og sundhedstjek skubbede dem ud. Scriptet følger nu hændelserne live.
+- **Det første prisoverslag for routing-testen var for lavt** (2,28 USD). Det regnede ikke med, at modellerne tænker, før de svarer, og at tænke-tokens koster som output. Lofterne på 1.500 tokens pr. svar og 250 pr. dom talte også tænkningen med, så lange svar og domme risikerede at blive klippet af. Det blev opdaget, før der var brugt penge. Nu kører testen først 10 forespørgsler og regner prisen ud fra dem.
+- **LLM-klassifikatoren havde den samme fejl:** den bad om højst 3 tokens, men Haiku 5.5 tænker som standard. Nu slår den tænkningen fra.
+- **Routing-testen stoppede ved OpenRouters grænse** på 20 kald i minuttet for nye konti. Den ene fejl afbrød de andre kald, der var i gang, og de var allerede betalt. Testen holder nu selv farten under grænsen, og en fejl stopper ikke resten.
+- **Svar blev klippet af ved 4.096 tokens.** Det var relays standard, men tænkningen tæller med. 23 af 400 svar i routing-testen blev kortet af, og 4 var helt tomme. Grænsen er nu 16.384, og de 23 svar er kørt om.
+- **En besked i forkert tegnsæt gav fejl 500.** Windows' terminal sendte "å" som noget andet end UTF-8, og relay gik ned på det kald. Nu svarer den 400 med en forklaring. Det blev fundet i den sidste prøve med rigtige modeller.
+- **Databasen lå i en Docker-volume og forsvandt, da Docker blev ryddet.** Nu er den en fil i projektet.
 - **Læringssiden viste 0,00 kr. for et betalt svar.** Prisen blev slået op i et ekstra kald bagefter, og et hurtigt nyt klik kunne nå at lægge en nyere række øverst.
 
 ## Kendte begrænsninger
@@ -388,6 +456,7 @@ Testene kalder aldrig rigtige udbydere. Upstream-værter er `*.test`-navne, som 
 
 - Circuit breakers og fejlsimulatorens tilstand lever i hukommelsen i én proces. Med flere instanser har hver instans sine egne breakers.
 - En stream, der fejler efter, at indhold er sendt, kan ikke reddes (se ovenfor).
+- Priser pr. token er faste i `relay.yaml`. Haiku 5.5 koster 5 gange så meget ved prompts over 100.000 tokens, og det regner relay ikke med.
 - Kald, der allerede kører, når budgettet slipper op, får lov at gøre sig færdige. Et team kan derfor overskride sit budget med prisen for de kald, der er i gang.
 - Pris på cachede input-tokens (Anthropics prompt caching) er ikke med i pristabellen. Alle prompt-tokens prissættes som almindeligt input, så prisen er en øvre grænse.
 - Semantisk cache med den lille lokale model fanger få omformuleringer (8 % ved den valgte tærskel). En større model (f.eks. `multilingual-e5-large`, 2,2 GB) er ikke målt endnu. Opslaget er brute force over højst 5.000 vektorer pr. navnerum. Ved mere end det skal der et vektorindeks til.
@@ -399,7 +468,7 @@ Testene kalder aldrig rigtige udbydere. Upstream-værter er `*.test`-navne, som 
 - Tabellerne oprettes ved opstart (`create_all`). Der er ingen migrationer (Alembic) endnu.
 
 - `/metrics` kræver ikke login. Den viser team- og modelnavne og priser, men ingen prompts. Den skal kun kunne nås fra det interne netværk (i compose er porten kun på `127.0.0.1`).
-- `docker-compose.yml` har standardværdier til en lokal demo (`RELAY_ADMIN_KEY=local-dev-admin`, Postgres-kodeord `relay`, anonym Grafana-visning). Sæt rigtige værdier i `.env`, før stakken køres andre steder end lokalt.
+- `docker-compose.yml` har standardværdier til en lokal demo (`RELAY_ADMIN_KEY=local-dev-admin`, anonym Grafana-visning). Sæt rigtige værdier i `.env`, før stakken køres andre steder end lokalt.
 - Kun `n=1`. `logprobs`, `audio` og `/v1/responses` understøttes ikke.
 - Tvunget værktøjsvalg på Sonnet/Opus 5.5 er "best effort" (se ovenfor).
 - Ollama-adapteren understøtter ikke billed-URL'er, kun data-URL'er.

@@ -193,7 +193,7 @@ async def test_budget_warns_at_80_and_blocks_at_100_percent(tenancy, caplog):
     assert (await chat(tenancy, auth)).status_code == 200  # raised budget applies immediately
 
 
-async def test_budget_counter_is_rebuilt_from_postgres(tenancy):
+async def test_budget_counter_is_rebuilt_from_the_database(tenancy):
     _, auth, _ = await new_team(tenancy, budget=1.0, rpm=100)
     for _ in range(4):
         await chat(tenancy, auth)

@@ -1,6 +1,6 @@
 # relay gateway image. Built by docker compose; the same image runs the
-# demo client (scripts/demo_traffic.py).
-FROM python:3.12-slim
+# demo client (scripts/demo_traffic.py). The `test` stage runs the tests.
+FROM python:3.12-slim AS base
 
 ENV PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
@@ -22,6 +22,12 @@ COPY deploy ./deploy
 COPY relay.yaml ./
 RUN uv sync --frozen --no-dev
 
+FROM base AS test
+RUN uv sync --frozen
+COPY tests ./tests
+CMD ["pytest", "-q", "-p", "no:cacheprovider"]
+
+FROM base
 RUN useradd --create-home relay
 USER relay
 EXPOSE 8000
